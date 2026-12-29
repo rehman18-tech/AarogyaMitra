@@ -1,0 +1,14 @@
+{
+  "name": "aarogyamitra",
+  "version": "3.2.0",
+  "private": true,
+  "description": "Multilingual voice-first AI healthcare companion (fictional hackathon demo).",
+  "main": "server.cjs",
+  "scripts": {
+    "start": "node server.cjs",
+    "test": "node check-care.cjs"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}

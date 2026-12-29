@@ -53,6 +53,7 @@ function attachLiveAgentProxy(httpServer, deps) {
   const { getKey, getBaseTools, dispatchAgentTool, getState, istDate } = deps;
 
   httpServer.on('upgrade', (req, socket) => {
+    if (socket.destroyed) return;
     let url;
     try { url = new URL(req.url || '/', 'http://' + (req.headers.host || '127.0.0.1')); }
     catch { return; }

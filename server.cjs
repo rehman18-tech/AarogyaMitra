@@ -29,7 +29,9 @@ const crypto = require('node:crypto');
 })();
 
 const PORT = Number(process.env.PORT || 8137);
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || (process.env.RENDER || process.env.PORT ? '0.0.0.0' : '127.0.0.1');
+const DEMO_GATE_ON = Boolean(process.env.DEMO_ACCESS_CODE || process.env.RENDER || process.env.ENABLE_DEMO_GATE === 'true');
+const demoGate = DEMO_GATE_ON ? require('./demo-gate.cjs') : null;
 const DATA_DIR = path.join(__dirname, 'data');
 const STATE_FILE = path.join(DATA_DIR, 'state.json');
 
@@ -1916,7 +1918,8 @@ loadState();
 
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url || '/', `http://${HOST}:${PORT}`);
+    const url = new URL(req.url || '/', `http://${req.headers.host || HOST + ':' + PORT}`);
+    if (demoGate && demoGate.handleHttpGate(req, res, url)) return;
     if (url.pathname.startsWith('/api/')) {
       return await handleApi(req, res, url);
     }
@@ -1958,6 +1961,15 @@ const server = http.createServer(async (req, res) => {
     json(res, 500, { error: err.message || 'Internal server error' });
   }
 });
+
+if (demoGate) {
+  server.on('upgrade', (req, socket) => {
+    if (!demoGate.checkUpgradeAllowed(req)) {
+      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+      socket.destroy();
+    }
+  });
+}
 
 require('./live-proxy.cjs').attachLiveProxy(server, () => GEMINI_KEY);
 require('./live-agent-proxy.cjs').attachLiveAgentProxy(server, {

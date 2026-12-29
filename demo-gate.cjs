@@ -90,6 +90,7 @@ function isHttpsReq(req) {
 
 function isPublicPath(pathname) {
   return (
+    pathname === '/api/health' ||
     pathname === '/demo-login' ||
     pathname === '/api/demo-login' ||
     pathname === '/offline.html' ||
