@@ -93,6 +93,7 @@ function isPublicPath(pathname) {
     pathname === '/api/health' ||
     pathname === '/demo-login' ||
     pathname === '/api/demo-login' ||
+    pathname === '/lakshmi.png' ||
     pathname === '/offline.html' ||
     pathname === '/manifest.webmanifest' ||
     pathname === '/sw.js' ||
@@ -115,42 +116,27 @@ function isBlockedSecretPath(pathname) {
 }
 
 function loginHtml(errMsg = '') {
-  return `<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#006958">
-<link rel="manifest" href="/manifest.webmanifest">
-<title>AarogyaMitra • Demo Access</title>
+  const esc = (v) => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const errBlock = errMsg
+    ? `<div role="alert" style="background:#fdeceb;color:#a52f24;border-radius:14px;padding:12px 14px;font-size:15px;font-weight:bold;margin:18px 0 0">${esc(errMsg)}</div>`
+    : '';
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AarogyaMitra • Demo access</title>
 <style>
-  :root{color:#143e39;background:#fbfaf6;font:17px/1.5 "Segoe UI",Arial,"Noto Sans Telugu","Noto Sans Devanagari",sans-serif}
-  *{box-sizing:border-box}
-  body{margin:0;min-height:100dvh;display:flex;align-items:center;justify-content:center;padding:20px}
-  .card{width:min(440px,100%);background:#fffefa;border:1px solid #e3e6df;border-radius:26px;padding:28px 24px;box-shadow:0 16px 40px #143e3916;text-align:center}
-  h1{margin:8px 0 6px;font:600 28px/1.2 Georgia,serif}
-  p{margin:8px 0 16px;color:#556863;font-size:15px}
-  input{width:100%;min-height:52px;padding:12px 16px;border-radius:14px;border:1.5px solid #b8c7be;font:600 18px/1 monospace;text-align:center;letter-spacing:1.5px;text-transform:uppercase}
-  button{width:100%;min-height:52px;margin-top:14px;border:0;border-radius:999px;background:#006958;color:#fff;font:700 16px/1 inherit;cursor:pointer}
-  .err{background:#fdeceb;color:#ba302c;border-radius:12px;padding:10px 12px;font-size:14px;font-weight:600;margin-bottom:12px}
-  .emg{margin-top:18px;padding-top:14px;border-top:1px solid #e3e6df;font-size:13px;color:#556863}
-  .emg a{color:#ba302c;font-weight:700;text-decoration:none}
+*{box-sizing:border-box}body{margin:0;background:#faf8f1;color:#103f39;font:17px/1.5 Arial,sans-serif;min-height:100svh;display:grid;place-items:center;padding:4vw}main{width:min(1110px,100%);display:grid;grid-template-columns:1fr 1fr;border-radius:34px;overflow:hidden;background:white;box-shadow:0 24px 75px #20463915,0 0 0 1px #194c3810;animation:enter .65s ease-out}
+aside{background:#ffe9d4;display:flex;flex-direction:column;justify-content:space-between;padding-top:40px;position:relative}header,h1{margin:0 9%}header{display:flex;align-items:center;gap:10px;font:bold 26px Georgia}header svg{width:41px;height:41px}h1{font:normal clamp(42px,4.5vw,60px)/1.01 Georgia;letter-spacing:-2px;margin-top:40px;margin-bottom:12px}em{color:#00725f}img{display:block;width:100%;mask-image:linear-gradient(transparent,#000 15%)}figure{margin:0;position:relative}.sound{position:absolute;left:10.6%;top:18.9%;width:22.5%;height:25%;background:white;border-radius:50%;display:flex;align-items:center;justify-content:center;gap:4%}.sound i{background:#f07820;width:5.5%;border-radius:20px;height:16%;animation:beat .92s ease-in-out 4 alternate}.sound i:nth-child(even){height:34%;animation-delay:-.4s}.sound i:nth-child(3n){height:47%;animation-delay:-.7s}.sound i:nth-child(5){height:67%}
+section{padding:52px 12%;align-self:center}.badge{display:inline-flex;align-items:center;gap:9px;color:#006451;background:#e6f6ef;border-radius:30px;padding:7px 14px;font:bold 12px Arial;letter-spacing:1.5px}.badge:before{content:'';background:#009770;border-radius:100%;width:8px;height:8px}h2{font:normal 46px Georgia;letter-spacing:-1.5px;margin:25px 0 10px}p{color:#536962;margin:0}form{margin:32px 0}label{font-weight:bold;display:block;margin-bottom:9px}div{position:relative}input,button{font:inherit;color:inherit;border-radius:16px}input{width:100%;padding:17px 64px 17px 18px;border:1.5px solid #96b6aa;background:#fcfdfa}button{border:none;background:none;cursor:pointer;font-weight:bold}div button{position:absolute;right:3px;top:3px;bottom:3px;width:55px;display:grid;place-items:center}svg{width:24px;height:24px}button[type=submit]{display:flex;align-items:center;justify-content:center;gap:14px;width:100%;background:#006956;color:white;padding:18px;margin-top:17px;transition:.25s}button[type=submit]:hover{background:#005244;transform:translateY(-2px)}button[type=submit] svg{transition:.25s}button:hover svg{transform:translateX(4px)}:focus-visible{outline:3px solid #d77827;outline-offset:3px}footer{border-top:1px solid #dee6de;padding-top:24px;text-align:center;font-size:16px}a{color:#006956;font-weight:bold;text-underline-offset:4px}footer p{display:flex;justify-content:center;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}p a{display:inline-flex;align-items:center;justify-content:center;color:#a52f24;background:#fff0eb;border-radius:14px;text-decoration:none;min-width:64px;height:46px;font-size:18px}
+@keyframes enter{from{opacity:0;transform:translateY(14px)}}@keyframes beat{to{transform:scaleY(.42)}}
+@media(max-width:800px){body{padding:14px}main{display:block;max-width:490px;border-radius:24px}aside{padding:24px 0 30px;overflow:hidden}header,h1{margin-left:6%;z-index:1}header{font-size:21px}header svg{width:32px;height:32px}h1{font-size:clamp(26px,7vw,36px);margin-top:22px;letter-spacing:-1px}em{display:block;max-width:145px}figure{position:absolute;width:77%;right:-14%;bottom:0;mask-image:linear-gradient(90deg,transparent,#000 28%)}.sound{display:none}section{padding:26px 6%}h2{font-size:36px;margin:14px 0 6px}form{margin:21px 0}footer{padding-top:16px}footer p{gap:6px}}@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;transform:none!important}}
 </style>
-</head>
-<body>
-  <main class="card">
-    <div style="font-size:34px">💚</div>
-    <h1>AarogyaMitra Demo</h1>
-    <p>Enter the temporary hackathon access code to view the fictional demonstration.</p>
-    ${errMsg ? `<div class="err">${errMsg}</div>` : ''}
-    <form method="POST" action="/api/demo-login">
-      <input name="code" type="password" placeholder="XXXX-XXXX-XXXX" autocomplete="off" required>
-      <button type="submit">Enter Demo</button>
-    </form>
-    <div class="emg">In a real emergency, call <a href="tel:112">112</a> or <a href="tel:108">108</a> directly.<br><a href="/offline.html" style="color:#006958">Offline emergency guide</a></div>
-  </main>
-</body>
-</html>`;
+<main><aside><header><svg viewBox="0 0 44 44" fill="none"><rect width="44" height="44" rx="15" fill="#007260"/><path d="M22 34C-5 16 14 4 22 15C30 4 49 16 22 34" fill="#fff4dc"/><path d="M9 22H17L20 17L23 27L26 22H35" stroke="#007260" stroke-width="2"/></svg>AarogyaMitra</header><h1>Care begins<br><em>with your voice.</em></h1><figure><img src="/lakshmi.png" alt="Smiling grandmother speaking to Mitra"><span class="sound" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></figure></aside>
+<section><span class="badge">AGENTRON DEMO</span><h2>Welcome to Mitra</h2><p>Enter your access code to explore the demo with fictional patient records.</p>${errBlock}
+<form method="POST" action="/api/demo-login"><label for="code">Access code</label><div><input id="code" name="code" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required placeholder="Enter access code"><button type="button" aria-label="Show access code" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12Q12 -3 22 12Q12 27 2 12Z"/><circle cx="12" cy="12" r="3"/><path id="slash" visibility="hidden" d="M3 3L21 21"/></svg></button></div>
+<button type="submit">Enter demo <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12H21M14 5L21 12L14 19"/></svg></button></form>
+<footer><p>Emergency? Call <a href="tel:112">112</a> or <a href="tel:108">108</a></p><a href="/offline.html">Offline emergency guide</a></footer></section></main>
+<script>
+const field=document.querySelector('#code'),toggle=document.querySelector('div button');
+toggle.onclick=()=>{const show=field.type==='password';field.type=show?'text':'password';toggle.setAttribute('aria-pressed',String(show));document.querySelector('#slash').setAttribute('visibility',show?'visible':'hidden')}
+</script></html>`;
 }
 
 function handleHttpGate(req, res, url) {
