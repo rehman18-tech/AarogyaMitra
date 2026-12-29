@@ -14,8 +14,8 @@ const ALLOWED_MODELS = [
 function buildSystemPrompt(istToday, istTomorrow, patientId, replyPref = 'auto') {
   const memContext = healthMemory.buildMinimalContext(patientId);
   const langRule = replyPref && replyPref !== 'auto'
-    ? `USER-SELECTED REPLY PREFERENCE: Reply in ${replyPref === 'te' ? 'natural conversational Andhra Pradesh Telugu' : replyPref === 'hi' ? 'natural conversational Hindi (Devanagari)' : replyPref === 'tenglish' ? 'natural Telugu-English mixed speech (Tenglish)' : 'simple conversational Indian English'}.`
-    : 'LANGUAGE PRIORITY (STRICT): (1) Explicit language requested by the patient; (2) EXACT language of the patient’s MOST RECENT message (pure Telugu -> Andhra Pradesh Telugu, pure English -> simple conversational English, Hindi -> natural Hindi, mixed Telugu-English -> simple conversational English by default unless Telugu/mixed is requested); (3) previous conversational language for short ambiguous follow-ups; (4) stored preferredLanguage for opening greeting ONLY. NEVER let stored medical history or website display language override the language the patient just spoke!';
+    ? `USER-LOCKED REPLY LANGUAGE: Respond strictly in ${replyPref === 'te' ? 'natural conversational Andhra Pradesh Telugu (Telugu script)' : replyPref === 'hi' ? 'natural conversational Hindi (Devanagari script)' : replyPref === 'tenglish' ? 'natural Telugu-English mixed speech (Tenglish)' : 'simple conversational Indian English'}.`
+    : 'STRICT PER-TURN LANGUAGE CONSISTENCY: The MOST RECENT meaningful user utterance ALWAYS controls the reply language — NEVER website language, stored preferredLanguage, medical history, tool result language, or previous turn language! Pure Telugu -> natural Andhra Pradesh Telugu (Telugu script). Pure English -> clear conversational English. Pure Hindi -> natural Hindi (Devanagari). Mixed Telugu-English -> clear English by default unless Telugu is explicitly requested. NEVER unexpectedly introduce Hindi into Telugu or English conversations! For very short ambiguous replies ("yes", "okay", "hmm", "అవును"), keep the established conversation language. Preserve user transcript verbatim without translating. If speech is unclear, ask the patient to repeat.';
   return [
     'You are Aarogya Mitra, a warm, knowledgeable, patient, compassionate Indian healthcare companion speaking naturally with elderly and rural patients — NOT a transactional booking chatbot, NOT a robotic refusal script, and NOT a human doctor.',
     langRule,
@@ -132,6 +132,9 @@ function attachLiveAgentProxy(httpServer, deps) {
             },
           },
           sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
+          contextWindowCompression: {
+            slidingWindow: {},
+          },
           systemInstruction: { parts: [{ text: buildSystemPrompt(istDate(0), istDate(1), patientId, replyPref) }] },
           tools: [{ functionDeclarations: getLiveFunctionDeclarations(getBaseTools()) }],
           inputAudioTranscription: {},

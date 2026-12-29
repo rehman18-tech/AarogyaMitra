@@ -407,7 +407,58 @@ function broadcast(eventType = 'state') {
   }
 }
 
-setInterval(()=>{if(require('./care-service.cjs').due(state,uid))commit()},15000).unref()
+setInterval(()=>{
+  if(require('./care-service.cjs').due(state,uid))commit();
+  // Fire due one-time, recurring IST medicine doses, approaching appointments (30m), and due follow-ups while awake.
+  try {
+    const now = Date.now();
+    const today = istDate(0);
+    const istNow = new Date(now + 19800000);
+    const nowMin = istNow.getUTCHours() * 60 + istNow.getUTCMinutes();
+    const ps = require('./push-service.cjs');
+
+    // 1. One-time reminders (dueAtMs) & recurring medicine schedules (IST date/time/days)
+    for (const r of (state.reminders || [])) {
+      if (r.status !== 'active') continue;
+      if (r.dueAtMs && now >= r.dueAtMs && !r.pushSentAt) {
+        r.pushSentAt = nowIso();
+        ps.sendEvent(r.patientId || 'AM-2048', 'medicine_due', { occurrenceId: r.id }).catch(() => {});
+        persistState();
+        continue;
+      }
+      if (r.type === 'medicine' && r.time && r.date) {
+        const dayDiff = Math.floor((Date.parse(today) - Date.parse(r.date)) / 86400000);
+        if (dayDiff < 0) continue;
+        if (r.days && dayDiff >= r.days) continue;
+        const rMin = timeToMinutes(r.time);
+        if (rMin < 9999 && nowMin - rMin >= 0 && nowMin - rMin < 5) {
+          ps.sendEvent(r.patientId || 'AM-2048', 'medicine_due', { occurrenceId: `${r.id}-${today}-${r.time}` }).catch(() => {});
+        }
+      }
+    }
+
+    // 2. Upcoming appointment approaching (~30 min before)
+    for (const b of (state.bookings || [])) {
+      if (b.status !== 'confirmed' || b.date !== today || !b.time) continue;
+      const bMin = timeToMinutes(b.time);
+      const diff = bMin - nowMin;
+      if (diff >= 25 && diff <= 35) {
+        ps.sendEvent(b.patientId || 'AM-2048', 'appointment_approaching', { occurrenceId: `${b.id}-30m` }).catch(() => {});
+      }
+    }
+
+    // 3. Due follow-up reminders from Health Memory
+    const hm = require('./health-memory.cjs');
+    for (const pid of hm.listPatientIds()) {
+      const p = hm.getPatient(pid);
+      for (const f of (p?.followUps || [])) {
+        if (f.status === 'Due' || f.status === 'Overdue') {
+          ps.sendEvent(pid, 'followup_due', { occurrenceId: `fu-${f.id}-${today}` }).catch(() => {});
+        }
+      }
+    }
+  } catch {}
+},15000).unref()
 function commit(eventType = 'state') {
   state.version = (state.version || 0) + 1;
   persistState();
@@ -558,6 +609,10 @@ function createBookingAtomic(payload) {
   };
   state.bookings.unshift(booking);
   addActivity(`Booking confirmed: ${patient.name} · ${slot.date} ${slot.time} · Token #${token}.`, source, 'booking');
+  require('./push-service.cjs').sendEvent(patient.id, 'appointment_confirmed', {
+    occurrenceId: booking.id,
+    lang: payload.lang || patient.language || 'en',
+  }).catch(() => {});
 
   let reminder = null;
   if (remindAt) {
@@ -631,6 +686,36 @@ function expireOldConsents() {
 async function handleApi(req, res, url) {
   const method = req.method || 'GET';
   const pathname = url.pathname;
+
+  // ---- Background Web Push endpoints (VAPID env vars kept strictly server-side) ----
+  const pushService = require('./push-service.cjs');
+  if (pathname === '/api/push/status' && method === 'GET') {
+    return json(res, 200, pushService.getStatus());
+  }
+  if (pathname === '/api/push/subscribe' && method === 'POST') {
+    const body = await readBody(req);
+    const out = pushService.subscribe(body.patientId || 'AM-2048', body.subscription, body.lang || 'en');
+    return json(res, out.ok ? 200 : 400, out);
+  }
+  if (pathname === '/api/push/unsubscribe' && method === 'POST') {
+    const body = await readBody(req);
+    return json(res, 200, pushService.unsubscribe(body.endpoint));
+  }
+  if (pathname === '/api/push/test' && method === 'POST') {
+    const body = await readBody(req);
+    const pid = body.patientId || 'AM-2048';
+    const lang = body.lang || 'en';
+    const eventType = body.eventType || 'medicine_due';
+    if (body.inMinutes && Number(body.inMinutes) > 0) {
+      const delayMs = Math.min(5, Number(body.inMinutes)) * 60000;
+      setTimeout(() => {
+        pushService.sendEvent(pid, eventType, { lang, occurrenceId: 'test-' + Date.now() }).catch(() => {});
+      }, delayMs).unref?.();
+      return json(res, 200, { ok: true, scheduledInMinutes: Number(body.inMinutes), configured: pushService.getStatus().configured });
+    }
+    const out = await pushService.sendEvent(pid, eventType, { lang });
+    return json(res, 200, out);
+  }
 
   // ---- Smart Medicine Reminder CRUD APIs (persistent, patient-scoped, IST) ----
   if (pathname.startsWith('/api/reminders/') && method === 'GET') {
@@ -808,6 +893,9 @@ async function handleApi(req, res, url) {
     }
     addActivity(`ASHA request ${out.request.id} → ${out.request.status}.`, 'system', 'asha');
     commit();
+    if (out.request.status === 'ACCEPTED') ashaService && require('./push-service.cjs').sendEvent(out.request.patientId, 'asha_accepted', { occurrenceId: out.request.id + '-acc' }).catch(() => {});
+    else if (out.request.status === 'ON_THE_WAY') require('./push-service.cjs').sendEvent(out.request.patientId, 'asha_on_the_way', { occurrenceId: out.request.id + '-otw' }).catch(() => {});
+    else if (out.request.status === 'CANCELLED') require('./push-service.cjs').sendEvent(out.request.patientId, 'asha_cancelled', { occurrenceId: out.request.id + '-can' }).catch(() => {});
     return json(res, 200, out);
   }
   const ashaNearMatch = pathname.match(/^\/api\/asha\/nearby\/([^/]+)$/);
@@ -953,6 +1041,10 @@ async function handleApi(req, res, url) {
     bk.updatedAt = nowIso();
     addActivity(`Booking cancelled: ${bk.patientName} · ${bk.date} ${bk.time} (#${bk.token}).`, 'hospital', 'booking');
     commit();
+    require('./push-service.cjs').sendEvent(bk.patientId, 'appointment_cancelled', {
+      occurrenceId: bk.id + '-can',
+      lang: body.lang || undefined,
+    }).catch(() => {});
     return json(res, 200, { booking: bk, state: publicState() });
   }
 
@@ -1296,6 +1388,10 @@ async function handleApi(req, res, url) {
     rx.status = 'active';
     rx.verifiedAt = nowIso();
     rx.verifiedBy = body.verifiedBy || 'Dr. Ananya Rao';
+    require('./push-service.cjs').sendEvent(rx.patientId, 'prescription_verified', {
+      occurrenceId: rx.id + '-verified',
+      lang: body.lang || undefined,
+    }).catch(() => {});
 
     // Create verified reminders for tomorrow
     const createdReminders = [];
@@ -1909,6 +2005,10 @@ function dispatchAgentTool(name, args = {}, ctx = {}) {
         oldBk.cancelReason = `Rescheduled to token #${created.booking.token} (${created.booking.date} ${created.booking.time})`;
         oldBk.updatedAt = nowIso();
         commit();
+        require('./push-service.cjs').sendEvent(patientId, 'appointment_rescheduled', {
+          occurrenceId: created.booking.id + '-resched',
+          lang: args.lang || undefined,
+        }).catch(() => {});
       }
       return { ...created, rescheduledFrom: oldBk ? oldBk.id : null };
     }
@@ -1930,6 +2030,10 @@ function dispatchAgentTool(name, args = {}, ctx = {}) {
       bk.updatedAt = nowIso();
       addActivity(`Tool cancel_appointment: cancelled #${bk.token}.`, source, 'tool');
       commit();
+      require('./push-service.cjs').sendEvent(patientId, 'appointment_cancelled', {
+        occurrenceId: bk.id + '-tool-can',
+        lang: args.lang || undefined,
+      }).catch(() => {});
       return { ok: true, booking: bk };
     }
     case 'get_authorized_medical_history': {

@@ -6,8 +6,22 @@
   const isIos = () => /iphone|ipad|ipod/i.test(navigator.userAgent || '');
 
   if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => {
-      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    window.addEventListener('load', async () => {
+      try {
+        const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        // Restore existing push subscription silently on reload & re-scope to active patient
+        if ('PushManager' in window && Notification?.permission === 'granted') {
+          const existing = await reg.pushManager.getSubscription();
+          if (existing) {
+            const pid = window.mitraActivePatientId || localStorage.mitraDemoPatientId || 'AM-2048';
+            const lang = (document.documentElement.lang || 'en').slice(0, 2);
+            fetch('/api/push/subscribe', {
+              method: 'POST', headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ patientId: pid, subscription: existing.toJSON(), lang }),
+            }).catch(() => {});
+          }
+        }
+      } catch {}
     });
   }
 
@@ -84,6 +98,40 @@
     setTimeout(injectInstallBtn, 600);
   });
   window.addEventListener('hashchange', () => setTimeout(injectInstallBtn, 200));
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    const out = new Uint8Array(rawData.length);
+    for (let i = 0; i < rawData.length; ++i) out[i] = rawData.charCodeAt(i);
+    return out;
+  }
+
+  window.mitraSubscribeWebPush = async (patientId = 'AM-2048', lang = 'en') => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+      return { ok: false, message: 'Background push is not supported by this browser (use installed PWA on Android/iOS 16.4+).' };
+    }
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') {
+      return { ok: false, message: 'Notification permission denied. Foreground in-app reminders still work.' };
+    }
+    const st = await (await fetch('/api/push/status', { cache: 'no-store' })).json();
+    if (!st.configured || !st.publicKey) {
+      return { ok: true, configured: false, message: 'Browser alerts enabled! (VAPID keys not configured on this server yet for closed-app push.)' };
+    }
+    const reg = await navigator.serviceWorker.ready;
+    const sub = (await reg.pushManager.getSubscription()) || await reg.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(st.publicKey),
+    });
+    const res = await fetch('/api/push/subscribe', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ patientId, subscription: sub.toJSON(), lang }),
+    });
+    if (!res.ok) return { ok: false, message: 'Could not save push subscription on server.' };
+    return { ok: true, configured: true, message: 'Background notifications enabled for this device!' };
+  };
+
   window.mitraInstallPwa = () => {
     if (deferredPrompt) deferredPrompt.prompt();
     else showIosInstructions();

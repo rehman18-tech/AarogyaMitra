@@ -1524,9 +1524,11 @@ async function act(a) {
       show(L.meds, (cards || medRows()) +
         '<div class="care-inline-actions">' +
           '<button type="button" class="primary" style="min-height:48px;background:#006958" data-act="open-set-rem">⏰ ' + T('Set medicine reminder', 'మందుల రిమైండర్ సెట్ చేయండి', 'दवा अनुस्मारक सेट करें') + '</button>' +
+          '<button type="button" class="soft" style="min-height:48px" data-act="enable-bg-push">🔔 ' + T('Enable Background Notifications', 'బ్యాక్‌గ్రౌండ్ నోటిఫికేషన్లు', 'बैकग्राउंड सूचना चालू करें') + '</button>' +
+          '<button type="button" class="soft" style="min-height:48px" data-act="test-bg-push-1m">⏱ ' + T('Test in 1 Minute', '1 నిమిషంలో టెస్ట్', '1 मिनट में परीक्षण') + '</button>' +
           btn('care-upload-rx', icon('plus', 18) + T('Upload prescription', 'ప్రిస్క్రిప్షన్ పంపండి', 'पर्चा अपलोड करें'), 'soft') +
-          btn('care-enable-alerts', icon('bell', 18) + T('Enable alerts', 'నోటిఫికేషన్లు', 'सूचना चालू करें'), 'soft') +
         '</div>' +
+        '<div id="push-ui-msg" role="status" class="muted" style="font-size:13px;margin:6px 0"></div>' +
         '<p class="muted" style="font-size:12.5px;margin-top:8px">' + T('Unacknowledged reminders are never treated as missed doses. Never double your dose.', 'గుర్తించని రిమైండర్లు మిస్ అయిన డోస్‌లుగా పరిగణించబడవు. డోస్ రెట్టింపు చేయకండి.', 'बिना पुष्टि वाले अनुस्मारक छूटी खुराक नहीं माने जाते। खुराक दोगुनी न करें।') + '</p>' +
         '<small>' + L.demo + '</small>');
       panel.querySelectorAll('[data-mack]').forEach((b) => {
@@ -1607,6 +1609,26 @@ async function act(a) {
           act('open-set-rem');
         };
       });
+      break;
+    }
+    case 'enable-bg-push': {
+      const m = $('push-ui-msg');
+      if (m) m.textContent = 'Requesting permission…';
+      const out = await window.mitraSubscribeWebPush?.(window.mitraActivePatientId || 'AM-2048', langCodes[lang]);
+      if (m) m.textContent = out?.message || 'Done.';
+      break;
+    }
+    case 'test-bg-push-1m': {
+      const m = $('push-ui-msg');
+      const r = await api('/api/push/test', 'POST', {
+        patientId: window.mitraActivePatientId || 'AM-2048',
+        lang: langCodes[lang],
+        eventType: 'medicine_due',
+        inMinutes: 1,
+      });
+      if (m) m.textContent = r.ok
+        ? (r.data.configured ? 'Background push scheduled in 1 minute (lock screen / minimize to test).' : 'Scheduled in 1 minute (foreground only — VAPID not configured on this host).')
+        : 'Could not schedule test push.';
       break;
     }
     case 'care-upload-rx': window.openCarePhotoModal?.(); break;

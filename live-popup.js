@@ -73,6 +73,12 @@
           <div id="lp-status" class="lp-status">Getting Mitra ready…</div>
           <canvas id="lp-wave" class="lp-wave" width="340" height="30"></canvas>
           <div id="lp-meta" class="lp-meta">Speak naturally in Telugu, English, or Hindi</div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:center;margin-top:6px" role="group" aria-label="Conversation language">
+            <button type="button" class="lp-lang-chip" data-lpref="auto" style="min-height:30px;padding:3px 10px;border-radius:999px;border:1px solid #b8c7be;background:#006958;color:#fff;font-size:12px;font-weight:700;cursor:pointer">Auto</button>
+            <button type="button" class="lp-lang-chip" data-lpref="te" style="min-height:30px;padding:3px 10px;border-radius:999px;border:1px solid #b8c7be;background:#fff;color:#143e39;font-size:12px;font-weight:600;cursor:pointer">తెలుగు</button>
+            <button type="button" class="lp-lang-chip" data-lpref="en" style="min-height:30px;padding:3px 10px;border-radius:999px;border:1px solid #b8c7be;background:#fff;color:#143e39;font-size:12px;font-weight:600;cursor:pointer">English</button>
+            <button type="button" class="lp-lang-chip" data-lpref="hi" style="min-height:30px;padding:3px 10px;border-radius:999px;border:1px solid #b8c7be;background:#fff;color:#143e39;font-size:12px;font-weight:600;cursor:pointer">हिन्दी</button>
+          </div>
           <div id="lp-err-row" class="lp-err-row" hidden>
             <button type="button" id="lp-retry" style="min-height:44px;padding:8px 14px;border-radius:999px;border:0;background:#006958;color:#fff;font:600 14px/1 inherit;cursor:pointer">Retry</button>
             <button type="button" id="lp-type-err" style="min-height:44px;padding:8px 14px;border-radius:999px;border:1px solid #b4c4bb;background:#fff;color:#143e39;font:600 14px/1 inherit;cursor:pointer">Type instead</button>
@@ -274,9 +280,12 @@
     }
   }
   function stopPlayback() {
-    for (const s of activeSources) { try { s.stop(); } catch {} }
+    for (const s of activeSources) {
+      try { s.onended = null; s.stop(); s.disconnect(); } catch {}
+    }
     activeSources = [];
     if (playCtx) nextPlayTime = playCtx.currentTime;
+    updateDiag({ queuedAudioSec: 0 });
   }
   function drawLevel(rms, threshold) {
     const cv = $('lp-wave');
@@ -313,9 +322,13 @@
     src.start(t);
     nextPlayTime = t + buf.duration;
     activeSources.push(src);
+    updateDiag({ queuedAudioSec: Number(Math.max(0, nextPlayTime - playCtx.currentTime).toFixed(2)) });
     src.onended = () => {
+      try { src.disconnect(); } catch {}
+      src.onended = null;
       if (mySession !== sessionId) return;
       activeSources = activeSources.filter((x) => x !== src);
+      updateDiag({ queuedAudioSec: Number(Math.max(0, nextPlayTime - playCtx.currentTime).toFixed(2)) });
       if (!activeSources.length && ws && ws.readyState === WebSocket.OPEN && !toolActive) {
         setStage('listening', 'Listening…');
       }
@@ -630,6 +643,24 @@
         connectSocket(false);
       };
     }
+    const syncLangChips = () => {
+      const cur = localStorage.mitraLiveReplyPref || 'auto';
+      document.querySelectorAll('.lp-lang-chip').forEach((c) => {
+        const active = c.dataset.lpref === cur;
+        c.style.background = active ? '#006958' : '#fff';
+        c.style.color = active ? '#fff' : '#143e39';
+      });
+    };
+    syncLangChips();
+    document.querySelectorAll('.lp-lang-chip').forEach((c) => {
+      c.onclick = () => {
+        localStorage.mitraLiveReplyPref = c.dataset.lpref;
+        if ($('lp-reply-pref')) $('lp-reply-pref').value = c.dataset.lpref;
+        syncLangChips();
+        reconnectTries = 0;
+        connectSocket(false);
+      };
+    });
     if ($('lp-sos')) $('lp-sos').onclick = () => {
       closeLivePopup();
       const sosBtn = document.querySelector('header .sos');

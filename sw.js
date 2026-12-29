@@ -1,6 +1,6 @@
 // AarogyaMitra Safe Static-Only Service Worker (v1)
 // NEVER caches /api/*, WebSockets, patient data, prescriptions, recordings, or Gemini responses.
-const CACHE_NAME = 'mitra-static-v1';
+const CACHE_NAME = 'mitra-static-v2';
 const PRECACHE = [
   '/offline.html',
   '/manifest.webmanifest',
@@ -64,4 +64,39 @@ self.addEventListener('fetch', (event) => {
       fetch(req, { cache: 'no-store' }).catch(() => caches.match(req))
     );
   }
+});
+
+// Standards-based background Web Push notification handler (audible by default, NO silent: true)
+self.addEventListener('push', (event) => {
+  let data = { title: 'AarogyaMitra', body: 'You have a healthcare reminder.', url: '/#patient', tag: 'mitra-alert' };
+  try {
+    if (event.data) data = { ...data, ...event.data.json() };
+  } catch {}
+  event.waitUntil(
+    self.registration.showNotification(data.title, {
+      body: data.body,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      tag: data.tag,
+      renotify: false,
+      vibrate: [200, 100, 200],
+      data: { url: data.url || '/#patient' },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const targetUrl = event.notification?.data?.url || '/#patient';
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      for (const c of list) {
+        if (c.url.includes(self.location.origin) && 'focus' in c) {
+          c.navigate?.(targetUrl);
+          return c.focus();
+        }
+      }
+      return clients.openWindow?.(targetUrl);
+    })
+  );
 });
