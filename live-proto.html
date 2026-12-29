@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AarogyaMitra • Live Voice Prototype & Telugu Mic Diagnostics</title>
+<style>
+:root{--ink:#143e39;--green:#006958;--muted:#556863;--line:#e3e6df;--red:#ba302c;color:var(--ink);background:#fbfaf6;font:16px/1.5 "Segoe UI",Arial,"Noto Sans Telugu","Noto Sans Devanagari",sans-serif}
+*{box-sizing:border-box}
+body{margin:0;padding:24px 16px 48px;display:flex;flex-direction:column;align-items:center}
+.wrap{width:min(820px,100%)}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+h1{font:500 28px/1.15 Georgia,serif;margin:0}
+h2{font-size:19px;margin:0 0 8px}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:700;background:#fff1d6;color:#7a4b00;border:1px solid #e7c785}
+.badge.ok{background:#d9f2e6;color:#085c48;border-color:#9dd6bc}
+.badge.err{background:#fdeceb;color:var(--red);border-color:#efb4ab}
+.stage{background:linear-gradient(155deg,#fff5e6,#f8ede0 58%,#e8f4ed);border:1px solid #e5ddd0;border-radius:28px;padding:24px 20px;display:flex;flex-direction:column;align-items:center;text-align:center;box-shadow:0 8px 24px #143e390d}
+.orb{width:96px;height:96px;border-radius:46% 54% 52% 48%/48% 46% 54% 52%;background:radial-gradient(circle at 32% 28%,#ffe0b2,#f59a6e 40%,#0d7a66 88%);box-shadow:0 12px 30px #0d7a662e,inset 0 2px 10px #fff7e8aa;animation:breath 4s ease-in-out infinite;margin-bottom:12px}
+.stage[data-state="listening"] .orb{background:radial-gradient(circle at 32% 28%,#d8f7ea,#3ab091 45%,#006958 92%);animation:pulse 1.3s ease-in-out infinite}
+.stage[data-state="thinking"] .orb{background:radial-gradient(circle at 32% 28%,#fff0cf,#f0b35e 52%,#c46c2b 95%);animation:breath 1.2s ease-in-out infinite}
+.stage[data-state="speaking"] .orb{background:radial-gradient(circle at 32% 28%,#ffefd4,#f59363 40%,#006c5e 88%);animation:speak .55s ease-in-out infinite alternate}
+@keyframes breath{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.13)}}
+@keyframes speak{0%{transform:scale(.96)}100%{transform:scale(1.14)}}
+canvas{width:100%;max-width:440px;height:44px;margin:6px 0 10px;border-radius:10px;background:#ffffff80}
+.controls{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:8px 0}
+button,select{font:inherit;color:inherit;border-radius:999px;border:1px solid var(--line);background:#fffefa;padding:10px 16px;min-height:46px;cursor:pointer;font-weight:600;font-size:15px}
+button.primary{background:var(--green);color:#fff;border-color:var(--green)}
+button.danger{background:#fff3ed;color:var(--red);border-color:#efb4ab}
+button:disabled{opacity:.55;cursor:default}
+.prefs{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:8px;font-size:13px;align-items:center}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px;margin:14px 0}
+.m{background:#fffefa;border:1px solid var(--line);border-radius:16px;padding:10px 12px}
+.m small{display:block;color:var(--muted);font-size:12px}
+.m b{font-size:17px;font-variant-numeric:tabular-nums}
+.card{background:#fffefa;border:1px solid var(--line);border-radius:20px;padding:16px 18px;margin:14px 0}
+.log{background:#fffefa;border:1px solid var(--line);border-radius:20px;padding:14px;min-height:110px;max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:8px}
+.bub{padding:8px 12px;border-radius:14px;font-size:15px;max-width:90%;overflow-wrap:anywhere}
+.bub.you{align-self:flex-end;background:#e4f4eb}
+.bub.mitra{align-self:flex-start;background:#faf7f0;border:1px solid var(--line)}
+.bub small{display:block;font-size:11px;font-weight:700;color:var(--muted);margin-bottom:2px}
+.diag-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:10px}
+@media(max-width:640px){.diag-grid{grid-template-columns:1fr}}
+audio{width:100%;height:36px;margin-top:6px}
+pre{background:#faf8f2;border:1px solid var(--line);border-radius:12px;padding:10px;font-size:12px;overflow-x:auto;margin:8px 0 0;white-space:pre-wrap}
+a.back{color:var(--green);text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>Mitra • Live Native Audio & Telugu Mic Diagnostics</h1>
+      <small style="color:var(--muted)">Fixed fractional-phase 16kHz resampler + VAD tuning (`silenceDurationMs: 700`) · <a class="back" href="/">Back to main app</a></small>
+    </div>
+    <span id="conn" class="badge">Disconnected</span>
+  </header>
+
+  <section id="stage" class="stage" data-state="idle">
+    <div class="orb" aria-hidden="true"></div>
+    <div id="state-label" style="font-weight:700;font-size:18px">Ready to connect</div>
+    <canvas id="wave" width="440" height="44"></canvas>
+
+    <div class="controls">
+      <button id="btn-start" class="primary">Start conversation</button>
+      <button id="btn-end-turn" disabled>I'm done speaking</button>
+      <button id="btn-mute" disabled>Mute mic</button>
+      <button id="btn-interrupt" disabled>Interrupt AI</button>
+      <button id="btn-end" class="danger" disabled>End conversation</button>
+    </div>
+
+    <div class="prefs">
+      <label>Voice
+        <select id="voice">
+          <option value="Kore" selected>Kore (warm)</option>
+          <option value="Aoede">Aoede (expressive)</option>
+          <option value="Sulafat">Sulafat</option>
+          <option value="Achernar">Achernar</option>
+        </select>
+      </label>
+      <label>Model
+        <select id="model">
+          <option value="gemini-2.5-flash-native-audio-latest" selected>gemini-2.5-flash-native-audio-latest (best Telugu)</option>
+          <option value="gemini-3.1-flash-live-preview">gemini-3.1-flash-live-preview (faster)</option>
+        </select>
+      </label>
+      <label><input type="checkbox" id="opt-ec" checked> Echo cancel</label>
+      <label><input type="checkbox" id="opt-ns"> Noise supp.</label>
+      <label><input type="checkbox" id="opt-agc"> Auto gain</label>
+    </div>
+  </section>
+
+  <div class="metrics">
+    <div class="m"><small>WS Connect</small><b id="m-conn">—</b></div>
+    <div class="m"><small>Stop → 1st Text</small><b id="m-txt">—</b></div>
+    <div class="m"><small>Stop → 1st Audio</small><b id="m-first">—</b></div>
+    <div class="m"><small>Turn Total</small><b id="m-total">—</b></div>
+    <div class="m"><small>Interrupts</small><b id="m-int">0</b></div>
+  </div>
+
+  <div id="log" class="log" aria-live="polite">
+    <div class="bub mitra"><small>Mitra Prototype</small>Notice <b>Noise supp.</b> &amp; <b>Auto gain</b> default OFF here because Windows aggressive suppression can clip soft Telugu vowels. Try speaking naturally, or use the diagnostic recorder below!</div>
+  </div>
+
+  <!-- Local-Only Temporary Microphone Diagnostic & Side-by-Side Model Comparison -->
+  <section class="card">
+    <h2>Step 1 &amp; 3 · Real Telugu Microphone Diagnostic &amp; Comparison (Local Only)</h2>
+    <p style="font-size:14px;color:var(--muted);margin:0 0 10px">Record one real Telugu sentence locally (nothing uploaded until you click a compare button). Listen to BOTH your <b>raw mic audio</b> and the <b>exact 16 kHz mono PCM WAV</b> sent to Gemini.</p>
+    <div class="controls" style="justify-content:flex-start">
+      <button id="diag-rec" class="primary">Record Telugu sample</button>
+      <button id="diag-stop" disabled>Stop recording</button>
+      <button id="diag-stt" disabled>Test on /api/voice-transcript</button>
+      <button id="diag-live" disabled>Test on Gemini Live</button>
+    </div>
+    <div class="diag-grid">
+      <div>
+        <small><b>Original browser mic audio</b> (<span id="raw-info">—</span>)</small>
+        <audio id="aud-raw" controls></audio>
+      </div>
+      <div>
+        <small><b>Processed 16 kHz mono PCM WAV</b> (<span id="pcm-info">—</span>)</small>
+        <audio id="aud-pcm" controls></audio>
+      </div>
+    </div>
+    <pre id="diag-out">Ready. Click "Record Telugu sample" and speak naturally in Telugu.</pre>
+  </section>
+
+  <section class="card">
+    <h2>Live Event Trace (no raw audio or keys logged)</h2>
+    <pre id="trace" style="max-height:160px;overflow-y:auto">Waiting for session…</pre>
+  </section>
+
+  <p style="font-size:13px;color:var(--muted);margin-top:12px">Experimental prototype only. Zero API key exposure. No booking tools or billing enabled. In an emergency in India, call <b>112</b> or <b>108</b> directly.</p>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// Continuous fractional-phase linear resampler (ZERO dropped samples across chunks!)
+function createResampler(srcRate, dstRate = 16000) {
+  let phase = 0;
+  let prev = 0;
+  const ratio = srcRate / dstRate;
+  return {
+    push(float32) {
+      const out = [];
+      while (phase < float32.length) {
+        const i0 = Math.floor(phase);
+        const frac = phase - i0;
+        const s0 = i0 === 0 ? prev : float32[i0 - 1];
+        const s1 = float32[i0];
+        const val = Math.max(-1, Math.min(1, s0 + (s1 - s0) * frac));
+        out.push(Math.round(val * 32767));
+        phase += ratio;
+      }
+      phase -= float32.length;
+      if (float32.length > 0) prev = float32[float32.length - 1];
+      return new Int16Array(out);
+    },
+    reset() { phase = 0; prev = 0; }
+  };
+}
+
+function int16ToBase64(int16) {
+  let bin = '';
+  const bytes = new Uint8Array(int16.buffer);
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function buildWav(int16, sampleRate) {
+  const buf = new ArrayBuffer(44 + int16.length * 2);
+  const d = new DataView(buf);
+  const tag = (p, s) => { for (let i = 0; i < s.length; i++) d.setUint8(p + i, s.charCodeAt(i)); };
+  tag(0, 'RIFF'); d.setUint32(4, 36 + int16.length * 2, true); tag(8, 'WAVEfmt ');
+  d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true);
+  d.setUint32(24, sampleRate, true); d.setUint32(28, sampleRate * 2, true);
+  d.setUint16(32, 2, true); d.setUint16(34, 16, true);
+  tag(36, 'data'); d.setUint32(40, int16.length * 2, true);
+  new Int16Array(buf, 44).set(int16);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+function micConstraints() {
+  return {
+    audio: {
+      channelCount: 1,
+      echoCancellation: $('opt-ec').checked,
+      noiseSuppression: $('opt-ns').checked,
+      autoGainControl: $('opt-agc').checked,
+    }
+  };
+}
+
+// ===== Live Session =====
+let ws = null, micCtx = null, micStream = null, micNode = null, playCtx = null, resampler = null;
+let muted = false, activeSources = [], nextPlayTime = 0, interruptions = 0;
+let speechActive = false, lastSpeechAt = 0, firstTextAt = 0, firstAudioAt = 0;
+let currentUserBub = null, currentMitraBub = null, thinkingTimer = null, turnAudioChunks = 0, sessionStart = 0;
+
+function logTrace(evName, detail = '') {
+  const el = $('trace');
+  if (!el) return;
+  const dt = sessionStart ? ((Date.now() - sessionStart) + 'ms') : '0ms';
+  const line = `[+${dt}] ${evName}${detail ? ' · ' + detail : ''}`;
+  const lines = (el.textContent === 'Waiting for session…' ? [] : el.textContent.split('\n'));
+  lines.push(line);
+  if (lines.length > 40) lines.shift();
+  el.textContent = lines.join('\n');
+  el.scrollTop = el.scrollHeight;
+}
+
+function clearThinkingWatchdog() {
+  if (thinkingTimer) { clearTimeout(thinkingTimer); thinkingTimer = null; }
+}
+
+function startThinkingWatchdog(label = 'Thinking…') {
+  clearThinkingWatchdog();
+  setStage('thinking', label);
+  logTrace('state', 'thinking');
+  // Bounded 8s timeout — NEVER stay stuck in Thinking indefinitely!
+  thinkingTimer = setTimeout(() => {
+    thinkingTimer = null;
+    if ($('stage').dataset.state === 'thinking' && ws && ws.readyState === WebSocket.OPEN) {
+      logTrace('WATCHDOG_TIMEOUT', 'No audio received within 8s — recovering to listening');
+      setStage('listening', 'No reply received — listening again (please repeat or switch model)');
+    }
+  }, 8000);
+}
+
+function setStage(s, label) { $('stage').dataset.state = s; $('state-label').textContent = label || s; }
+function setConn(txt, cls = '') { $('conn').textContent = txt; $('conn').className = 'badge ' + cls; }
+function addBub(role, text, append = false) {
+  const log = $('log');
+  if (append) {
+    const cur = role === 'you' ? currentUserBub : currentMitraBub;
+    if (cur) { cur.querySelector('.t').textContent += text; log.scrollTop = log.scrollHeight; return; }
+  }
+  const el = document.createElement('div');
+  el.className = 'bub ' + role;
+  const sm = document.createElement('small');
+  sm.textContent = role === 'you' ? 'You' : 'Mitra (Live)';
+  const sp = document.createElement('span');
+  sp.className = 't'; sp.textContent = text;
+  el.append(sm, sp); log.append(el); log.scrollTop = log.scrollHeight;
+  if (role === 'you') currentUserBub = el; else currentMitraBub = el;
+}
+function stopPlayback() {
+  for (const src of activeSources) { try { src.stop(); } catch {} }
+  activeSources = [];
+  if (playCtx) nextPlayTime = playCtx.currentTime;
+}
+function drawLevel(rms) {
+  const cv = $('wave'), ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  const bars = 28, mid = cv.height / 2;
+  ctx.fillStyle = $('stage').dataset.state === 'speaking' ? '#e58148' : '#006958';
+  for (let i = 0; i < bars; i++) {
+    const h = Math.max(4, Math.min(38, (rms * 420) * (0.4 + 0.6 * Math.sin(Date.now() / 120 + i * 0.6) ** 2)));
+    ctx.fillRect(i * (cv.width / bars) + 4, mid - h / 2, 6, h);
+  }
+}
+function playPcm24k(b64, mimeType) {
+  if (!playCtx) playCtx = new AudioContext({ sampleRate: 24000 });
+  if (playCtx.state === 'suspended') playCtx.resume().catch(() => {});
+  const sr = Number((String(mimeType || '').match(/rate=(\d+)/i) || [])[1] || 24000);
+  const bin = atob(b64), bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const int16 = new Int16Array(bytes.buffer);
+  const f32 = new Float32Array(int16.length);
+  for (let i = 0; i < int16.length; i++) f32[i] = int16[i] / 32768;
+  const buf = playCtx.createBuffer(1, f32.length, sr);
+  buf.getChannelData(0).set(f32);
+  const src = playCtx.createBufferSource();
+  src.buffer = buf; src.connect(playCtx.destination);
+  const startAt = Math.max(playCtx.currentTime + 0.02, nextPlayTime);
+  src.start(startAt); nextPlayTime = startAt + buf.duration;
+  activeSources.push(src);
+  src.onended = () => {
+    activeSources = activeSources.filter(s => s !== src);
+    if (!activeSources.length && ws && ws.readyState === WebSocket.OPEN) setStage('listening', 'Listening…');
+  };
+}
+async function startMic() {
+  micStream = await navigator.mediaDevices.getUserMedia(micConstraints());
+  micCtx = new AudioContext(); await micCtx.resume();
+  resampler = createResampler(micCtx.sampleRate, 16000);
+  const src = micCtx.createMediaStreamSource(micStream);
+  micNode = micCtx.createScriptProcessor(2048, 1, 1);
+  micNode.onaudioprocess = e => {
+    if (!ws || ws.readyState !== WebSocket.OPEN || muted) { drawLevel(0); return; }
+    const f = e.inputBuffer.getChannelData(0);
+    let sq = 0; for (const s of f) sq += s * s;
+    const rms = Math.sqrt(sq / f.length); drawLevel(rms);
+    if (rms > 0.014) {
+      if (!speechActive) logTrace('speech_start', 'rms=' + rms.toFixed(3));
+      speechActive = true;
+      lastSpeechAt = Date.now();
+    } else if (speechActive && Date.now() - lastSpeechAt > 750 && activeSources.length === 0) {
+      speechActive = false;
+      logTrace('speech_end', 'silence>750ms');
+      startThinkingWatchdog('Thinking…');
+    }
+    const pcm16 = resampler.push(f);
+    if (pcm16.length) ws.send(JSON.stringify({ type: 'audio', data: int16ToBase64(pcm16) }));
+  };
+  src.connect(micNode); micNode.connect(micCtx.destination);
+}
+function endSession() {
+  clearThinkingWatchdog();
+  stopPlayback();
+  if (micNode) { micNode.onaudioprocess = null; micNode.disconnect(); micNode = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (micCtx) { micCtx.close().catch(() => {}); micCtx = null; }
+  if (ws) { try { ws.close(); } catch {} ws = null; }
+  muted = false; speechActive = false;
+  $('btn-mute').textContent = 'Mute mic';
+  $('btn-start').disabled = false;
+  $('btn-end-turn').disabled = true;
+  $('btn-mute').disabled = true;
+  $('btn-interrupt').disabled = true;
+  $('btn-end').disabled = true;
+  setConn('Disconnected'); setStage('idle', 'Session ended'); drawLevel(0);
+}
+$('btn-start').onclick = async () => {
+  sessionStart = Date.now(); turnAudioChunks = 0;
+  if ($('trace')) $('trace').textContent = 'Connecting…';
+  $('btn-start').disabled = true; setConn('Connecting…'); setStage('connecting', 'Connecting…');
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  ws = new WebSocket(`${proto}//${location.host}/api/live?voice=${encodeURIComponent($('voice').value)}&model=${encodeURIComponent($('model').value)}`);
+  ws.onmessage = async ev => {
+    let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.type === 'ready') {
+      logTrace('ready', m.model + ' · ' + m.voice + ' (' + m.connectMs + 'ms)');
+      $('m-conn').textContent = m.connectMs + ' ms';
+      setConn('Connected · ' + m.voice, 'ok');
+      try {
+        await startMic();
+        setStage('listening', 'Listening… speak naturally');
+        $('btn-end-turn').disabled = false; $('btn-mute').disabled = false; $('btn-interrupt').disabled = false; $('btn-end').disabled = false;
+      } catch { logTrace('mic_denied'); setConn('Mic denied', 'err'); endSession(); }
+    } else if (m.type === 'user_text') {
+      logTrace('user_text', m.text);
+      if (!firstTextAt && lastSpeechAt) { firstTextAt = Date.now(); $('m-txt').textContent = Math.max(0, firstTextAt - lastSpeechAt) + ' ms'; }
+      addBub('you', m.text, true);
+    } else if (m.type === 'model_text') {
+      logTrace('model_text', m.text);
+      addBub('mitra', m.text, true);
+    } else if (m.type === 'audio') {
+      clearThinkingWatchdog();
+      turnAudioChunks++;
+      if (turnAudioChunks === 1) logTrace('first_audio_chunk', m.mimeType || '');
+      if (!firstAudioAt && lastSpeechAt) { firstAudioAt = Date.now(); $('m-first').textContent = Math.max(0, firstAudioAt - lastSpeechAt) + ' ms'; }
+      setStage('speaking', 'Mitra speaking…'); playPcm24k(m.data, m.mimeType);
+    } else if (m.type === 'interrupted') {
+      clearThinkingWatchdog();
+      logTrace('interrupted');
+      stopPlayback(); interruptions++; $('m-int').textContent = String(interruptions);
+      currentMitraBub = null; setStage('listening', 'Interrupted — listening…');
+    } else if (m.type === 'turn_complete') {
+      clearThinkingWatchdog();
+      logTrace('turn_complete', 'audioChunks=' + turnAudioChunks);
+      if (lastSpeechAt) $('m-total').textContent = Math.max(0, Date.now() - lastSpeechAt) + ' ms';
+      // Always recover to listening if turn finished with NO playable audio!
+      if (turnAudioChunks === 0 && activeSources.length === 0 && ws && ws.readyState === WebSocket.OPEN) {
+        setStage('listening', 'Turn completed without audio — listening again');
+      }
+      turnAudioChunks = 0; firstTextAt = 0; firstAudioAt = 0; speechActive = false; currentUserBub = null; currentMitraBub = null;
+    } else if (m.type === 'error' || m.type === 'closed') {
+      clearThinkingWatchdog();
+      logTrace(m.type, m.message || m.reason || ('code=' + m.code));
+      setConn('Closed' + (m.code ? ' (' + m.code + ')' : ''), 'err'); endSession();
+    }
+  };
+  ws.onerror = () => { logTrace('ws_error'); setConn('WS error', 'err'); endSession(); };
+  ws.onclose = () => { logTrace('ws_close'); if (ws) endSession(); };
+};
+$('btn-end-turn').onclick = () => {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    speechActive = false; lastSpeechAt = Date.now();
+    logTrace('manual_end_turn');
+    startThinkingWatchdog('Thinking (manual end)…');
+    ws.send(JSON.stringify({ type: 'end_turn' }));
+  }
+};
+$('btn-mute').onclick = () => { muted = !muted; $('btn-mute').textContent = muted ? 'Unmute mic' : 'Mute mic'; setStage(muted ? 'idle' : 'listening', muted ? 'Mic muted' : 'Listening…'); };
+$('btn-interrupt').onclick = () => { stopPlayback(); interruptions++; $('m-int').textContent = String(interruptions); currentMitraBub = null; setStage('listening', 'Interrupted — listening…'); };
+$('btn-end').onclick = endSession;
+window.addEventListener('pagehide', endSession);
+
+// ===== Local-Only Diagnostic Recorder & Side-by-Side Comparison =====
+let dStream = null, dCtx = null, dNode = null, dRawChunks = [], dPcmChunks = [], dResampler = null, lastPcm16 = null, lastWavBlob = null;
+
+$('diag-rec').onclick = async () => {
+  dRawChunks = []; dPcmChunks = [];
+  dStream = await navigator.mediaDevices.getUserMedia(micConstraints());
+  dCtx = new AudioContext(); await dCtx.resume();
+  dResampler = createResampler(dCtx.sampleRate, 16000);
+  const src = dCtx.createMediaStreamSource(dStream);
+  dNode = dCtx.createScriptProcessor(2048, 1, 1);
+  dNode.onaudioprocess = e => {
+    const f = new Float32Array(e.inputBuffer.getChannelData(0));
+    dRawChunks.push(f);
+    dPcmChunks.push(dResampler.push(f));
+  };
+  src.connect(dNode); dNode.connect(dCtx.destination);
+  $('diag-rec').disabled = true; $('diag-stop').disabled = false;
+  $('diag-out').textContent = `Recording at native ${dCtx.sampleRate} Hz (EC=${$('opt-ec').checked}, NS=${$('opt-ns').checked}, AGC=${$('opt-agc').checked})… speak one Telugu sentence now!`;
+};
+
+$('diag-stop').onclick = () => {
+  const sr = dCtx.sampleRate;
+  dNode.onaudioprocess = null; dNode.disconnect();
+  dStream.getTracks().forEach(t => t.stop()); dCtx.close();
+
+  const rawLen = dRawChunks.reduce((s, a) => s + a.length, 0);
+  const rawAll = new Float32Array(rawLen);
+  let pos = 0; for (const c of dRawChunks) { rawAll.set(c, pos); pos += c.length; }
+  const rawInt16 = new Int16Array(rawLen);
+  let sq = 0, clipped = 0;
+  for (let i = 0; i < rawLen; i++) {
+    const v = rawAll[i]; sq += v * v;
+    if (Math.abs(v) >= 0.99) clipped++;
+    rawInt16[i] = Math.round(Math.max(-1, Math.min(1, v)) * 32767);
+  }
+  const rms = Math.sqrt(sq / Math.max(1, rawLen));
+  const rawBlob = buildWav(rawInt16, sr);
+  $('aud-raw').src = URL.createObjectURL(rawBlob);
+  $('raw-info').textContent = `${sr} Hz · ${(rawLen / sr).toFixed(2)}s · RMS ${rms.toFixed(4)} · clipped ${clipped}`;
+
+  const pcmLen = dPcmChunks.reduce((s, a) => s + a.length, 0);
+  lastPcm16 = new Int16Array(pcmLen);
+  let p = 0; for (const c of dPcmChunks) { lastPcm16.set(c, p); p += c.length; }
+  lastWavBlob = buildWav(lastPcm16, 16000);
+  $('aud-pcm').src = URL.createObjectURL(lastWavBlob);
+  $('pcm-info').textContent = `16000 Hz · ${(pcmLen / 16000).toFixed(2)}s · ${lastWavBlob.size} B`;
+
+  $('diag-rec').disabled = false; $('diag-stop').disabled = true;
+  $('diag-stt').disabled = false; $('diag-live').disabled = false;
+  $('diag-out').textContent = `Recorded locally! Listen to BOTH audio players above to check Telugu clarity. Then click "Test on /api/voice-transcript" or "Test on Gemini Live".`;
+};
+
+$('diag-stt').onclick = async () => {
+  if (!lastWavBlob) return;
+  $('diag-out').textContent += '\n\nSending exact 16 kHz WAV to /api/voice-transcript…';
+  const t0 = Date.now();
+  const r = await fetch('/api/voice-transcript', { method: 'POST', headers: { 'Content-Type': 'audio/wav' }, body: lastWavBlob });
+  const j = await r.json().catch(() => ({}));
+  $('diag-out').textContent += `\n[STT ${Date.now() - t0} ms · HTTP ${r.status}] ${JSON.stringify(j)}`;
+};
+
+$('diag-live').onclick = async () => {
+  if (!lastPcm16) return;
+  const model = $('model').value, voice = $('voice').value;
+  $('diag-out').textContent += `\n\nSending exact 16 kHz PCM to Gemini Live (${model}, ${voice})…`;
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const lws = new WebSocket(`${proto}//${location.host}/api/live?voice=${encodeURIComponent(voice)}&model=${encodeURIComponent(model)}`);
+  let uTxt = '', mTxt = '', firstMs = null, sentAt = 0, aBytes = 0;
+  lws.onmessage = ev => {
+    const m = JSON.parse(ev.data);
+    if (m.type === 'ready') {
+      sentAt = Date.now();
+      for (let i = 0; i < lastPcm16.length; i += 2048) {
+        lws.send(JSON.stringify({ type: 'audio', data: int16ToBase64(lastPcm16.subarray(i, i + 2048)) }));
+      }
+      lws.send(JSON.stringify({ type: 'end_turn' }));
+    } else if (m.type === 'user_text') { uTxt += m.text; }
+    else if (m.type === 'model_text') { mTxt += m.text; }
+    else if (m.type === 'audio') { if (firstMs === null) firstMs = Date.now() - sentAt; aBytes += m.data.length; }
+    else if (m.type === 'turn_complete') {
+      $('diag-out').textContent += `\n[LIVE ${model} · 1st audio ${firstMs} ms · total ${Date.now() - sentAt} ms · ${aBytes} b64B]\n  Heard: "${uTxt.trim()}"\n  Reply: "${mTxt.trim()}"`;
+      lws.close();
+    }
+  };
+};
+</script>
+</body>
+</html>

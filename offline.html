@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#006958">
+<title>AarogyaMitra • Offline Emergency Help</title>
+<style>
+  :root{color:#143e39;background:#fbfaf6;font:17px/1.5 "Segoe UI",Arial,"Noto Sans Telugu","Noto Sans Devanagari",sans-serif}
+  *{box-sizing:border-box}
+  body{margin:0;padding:24px 16px max(24px,env(safe-area-inset-bottom));min-height:100dvh;display:flex;align-items:center;justify-content:center}
+  .card{width:min(520px,100%);background:#fffefa;border:1px solid #e3e6df;border-radius:26px;padding:26px 22px;box-shadow:0 16px 38px #143e3914;text-align:center}
+  .badge{display:inline-block;padding:6px 14px;border-radius:999px;background:#fff1d6;color:#7a4b00;font-size:13px;font-weight:700;margin-bottom:10px}
+  h1{margin:6px 0 10px;font:600 28px/1.2 Georgia,serif}
+  p{margin:8px 0;color:#445954}
+  .nums{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:20px 0}
+  .num{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:104px;padding:16px 10px;border-radius:20px;background:#ba302c;color:#fff;text-decoration:none;font-size:40px;font-weight:800;line-height:1}
+  .num span{font-size:13px;font-weight:600;margin-top:6px;opacity:.95}
+  .lang-box{text-align:left;background:#faf7f0;border:1px solid #e3e6df;border-radius:16px;padding:12px 14px;margin:14px 0;font-size:15px}
+  .lang-box div+div{margin-top:8px;padding-top:8px;border-top:1px solid #e3e6df}
+  button{min-height:50px;padding:10px 24px;border-radius:999px;border:0;background:#006958;color:#fff;font:700 16px/1 inherit;cursor:pointer;margin-top:10px}
+  @media(max-width:380px){.nums{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+  <main class="card">
+    <span class="badge">You are offline</span>
+    <h1>Emergency help works without internet</h1>
+    <p>Call directly using your phone dialer. Do not wait for the app or AI assistant.</p>
+    <div class="nums">
+      <a class="num" href="tel:112">112<span>National Emergency</span></a>
+      <a class="num" href="tel:108">108<span>Ambulance (AP)</span></a>
+    </div>
+    <div class="lang-box">
+      <div><b>English:</b> In an emergency, tap 112 or 108 above to dial directly.</div>
+      <div><b>తెలుగు:</b> అత్యవసర సమయంలో ఇంటర్నెట్ లేకపోయినా నేరుగా 112 లేదా 108కు కాల్ చేయండి.</div>
+      <div><b>हिन्दी:</b> आपात स्थिति में बिना इंटरनेट के सीधे 112 या 108 पर कॉल करें।</div>
+    </div>
+    <p style="font-size:13px;color:#556863">No fake AI replies, bookings, or dispatch confirmations are shown while offline.</p>
+    <button type="button" onclick="location.href='/'">Try reconnecting</button>
+  </main>
+</body>
+</html>

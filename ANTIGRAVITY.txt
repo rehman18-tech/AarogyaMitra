@@ -1,0 +1,7 @@
+Install this Voice 3.2 demo in its own folder beside Mitra-Voice-3.1. Keep 8136 and the old project, speech/.venv and ONNX files untouched. Do not merge the old app, .env or state. No npm install. Use Node 24 on port 8137. Read README.md.
+
+Start the new server. Confirm Voice 3.2 in the footer. Run node check-setup.cjs in this directory to verify all four Piper WAVs. The application should detect the existing Windows Piper install. If the files are not detected, restart the new server with MITRA_SPEECH_DIR set to the absolute path of the existing Mitra-Voice-3.1/AarogyaMitra/speech folder. Do not move the venv, reinstall Python, or enable billing.
+
+If Gemini is unconfigured, launch Setup-AI.cmd so I can enter a fresh key privately in Notepad. Never ask for the key in a prompt, read or print .env, log credentials, or reuse an exposed key. After I save, restart 8137 and run node check-setup.cjs --live once on a free-tier project with billing off. Report separately whether the live model answered and check_available_slots succeeded. If the model returns 404, help me select an available free model supporting audio and function calls. If throttled, report guided fallback.
+
+Keep Reply on Auto. Leave audio consent and real microphone permission to me. Test with fictional data. Check an English request after Telugu, a change from fever to leg pain, slot proposal and separate voice confirmation. Verify the hospital token in a disposable copy. Do not reset my demo data or dial emergency numbers. Distinguish simulated microphone/model tests from live ones.

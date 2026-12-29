@@ -1,0 +1,74 @@
+<!doctype html><html lang="en"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>Telugu voice check</title>
+<style>
+body{background:#fffaf1;color:#164239;max-width:720px;margin:30px auto;padding:0 16px;font:17px/1.6 system-ui}button,select{padding:12px 16px;border-radius:16px;border:1px solid #d8dfce;background:white;font:inherit;color:inherit;max-width:100%;margin:3px;cursor:pointer}button:first-of-type{background:#076553;color:white}section{border-top:1px solid #d8dfce;padding:14px 0}output{display:block;position:sticky;top:0;background:#ffe8ce;padding:12px;border-radius:12px;z-index:1}b{color:#9e3929}p[lang]{font-size:20px}
+</style>
+<h1>మిత్ర · Telugu voice check</h1>
+<p>Use Chrome or Edge on the same localhost address as Mitra. Only record your own voice with fictional demo lines. Recordings stay in this browser profile on this origin. Any script on the same origin can read them. Use Delete to remove each one.</p>
+<select id="voices" aria-label="Telugu voice"><option>Checking Telugu voices…</option></select><button id="test">Test Telugu voice</button><button id="stop">Stop playback</button><a href="/" style="display:inline-block;padding:12px 16px;border-radius:16px;border:1px solid #d8dfce;background:white;color:#164239;text-decoration:none;margin:3px">← Back to Mitra</a>
+<p id="info"></p><output id="status" aria-live="polite">Test speech first, then record any lines you need.</output>
+<section><strong>Telugu Speech Recognition Test (te-IN)</strong><p style="font-size:15px;margin:4px 0">Try saying: <span lang="te">నాకు రేపు ఉదయం డాక్టర్ అపాయింట్‌మెంట్ కావాలి</span></p><button id="rec-test" type="button">Test Telugu mic (te-IN)</button><p id="rec-out" role="status" style="font-weight:600;margin:8px 0 0">Transcript will appear here.</p></section>
+<div id="lines"></div>
+<script src="mitra-voice.js"></script><script>
+const V=MitraVoice,$=id=>document.getElementById(id),statusOut=$('status'),sel=$('voices')
+async function update(){
+ const voices=await V.voices()
+ sel.replaceChildren(...voices.map(v=>new Option(v.name+' · '+v.lang,v.voiceURI)))
+ if(!voices.length)sel.add(new Option('No Telugu synthesis voice available',''))
+ if(voices.some(v=>v.voiceURI===localStorage[V.voiceKey]))sel.value=localStorage[V.voiceKey]
+ $('info').textContent=voices.length+' Telugu voices found. '+((window.SpeechRecognition||window.webkitSpeechRecognition)?'Speech recognition API present. Test Telugu input separately.':'No speech recognition API detected.')
+}
+update();window.speechSynthesis?.addEventListener('voiceschanged',update)
+sel.onchange=()=>{localStorage[V.voiceKey]=sel.value}
+let recorder=null,active=null
+async function play(id,system=false){
+ if(active)return
+ statusOut.textContent='Playing…'
+ const result=await V.say(V.lines[id],system?null:id)
+ statusOut.textContent=result==='ended'?'Playback finished. Check pronunciation by ear.':result==='unavailable'?'No Telugu voice or recording. Record this line.':'Playback result — '+result
+}
+$('test').onclick=()=>play('hello',true)
+$('stop').onclick=V.stop
+$('rec-test').onclick=()=>{
+ const Rec=window.SpeechRecognition||window.webkitSpeechRecognition
+ const out=$('rec-out')
+ if(!Rec){out.textContent='Speech recognition API is not available in this browser. Use Chrome or Edge on localhost.';return}
+ V.stop()
+ const r=new Rec();r.lang='te-IN';r.interimResults=false;r.maxAlternatives=1
+ out.textContent='Listening in te-IN… speak now.'
+ r.onresult=e=>{const t=e.results?.[0]?.[0]?.transcript||'';const c=e.results?.[0]?.[0]?.confidence;out.textContent='Transcript: "'+t+'"'+(c!=null?' (confidence: '+Math.round(c*100)+'%)':'')}
+ r.onerror=e=>{out.textContent='Recognition error: '+e.error+' (check mic permission or internet connection).'}
+ r.onend=()=>{if(out.textContent.startsWith('Listening'))out.textContent='No speech detected. Try again.'}
+ try{r.start()}catch{out.textContent='Could not start recognition.'}
+}
+function draw(){
+ $('lines').innerHTML=Object.entries(V.lines).map(([id,line])=>'<section><strong>'+id+'</strong> '+(localStorage[V.key(id)]?' · Saved locally':'')+'<p lang="te">'+line+'</p><button data-id="'+id+'" data-action="record">Record</button><button data-id="'+id+'" data-action="play">Play</button><button data-id="'+id+'" data-action="delete">Delete</button></section>').join('')
+}
+draw()
+$('lines').onclick=async e=>{
+ const {id,action}=e.target.dataset
+ if(!id)return
+ if(active){if(id===active&&action==='record'&&recorder?.state==='recording')recorder.stop();return}
+ if(action==='play')return play(id)
+ if(action==='delete'){V.stop();localStorage.removeItem(V.key(id));draw();statusOut.textContent='Recording removed.';return}
+ V.stop();active=id;let stream
+ statusOut.textContent='Waiting for microphone permission…'
+ const release=()=>{stream?.getTracks().forEach(t=>t.stop());active=null;recorder=null;draw()}
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({audio:true})
+  const chunks=[],r=recorder=new MediaRecorder(stream)
+  r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)}
+  r.onstop=()=>{
+   stream.getTracks().forEach(t=>t.stop())
+   const reader=new FileReader()
+   reader.onload=()=>{
+    try{if(!chunks.length)throw Error();localStorage.setItem(V.key(id),reader.result);statusOut.textContent='Saved. Click Play to check.'}
+    catch{statusOut.textContent='Could not save. Try a shorter take.'}
+    release()
+   }
+   reader.readAsDataURL(new Blob(chunks,{type:r.mimeType}))
+  }
+  r.start();e.target.textContent='Finish recording';statusOut.textContent='Recording for up to 12 seconds. Click Finish recording when done.'
+  setTimeout(()=>{if(r.state==='recording')r.stop()},12000)
+ }catch{release();statusOut.textContent='Microphone unavailable. Check permissions on localhost.'}
+}
+</script></html>

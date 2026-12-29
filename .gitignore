@@ -1,0 +1,35 @@
+# Private environment & secrets
+.env
+.env.*
+!.env.example
+.demo-code
+
+# Runtime databases & generated state
+data/
+*.tmp
+
+# Dependencies & virtual environments
+node_modules/
+.venv/
+speech/.venv/
+__pycache__/
+*.pyc
+
+# Large local voice models & recordings
+*.onnx
+*.onnx.json
+*.wav
+samples/
+
+# Logs, caches & temporary files
+*.log
+*.bak
+qr-codes/
+backup*/
+pre-*/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

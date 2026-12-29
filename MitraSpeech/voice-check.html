@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Mitra • Speech check</title>
+<style>body{margin:4vh auto;max-width:680px;padding:18px;background:#fff9ef;color:#15473e;font:18px/1.55 system-ui}button,select,textarea{font:inherit;color:inherit;border:1px solid #b9c8bb;border-radius:16px;padding:11px;margin:5px 0;background:white}button:first-child{background:#126558;color:white}textarea{box-sizing:border-box;width:100%}section{padding:16px;background:#ffebd8;border-radius:20px;margin:15px 0}label{display:block;margin:15px 0}input{transform:scale(1.5)}button{cursor:pointer}</style>
+<h1>మిత్ర · Voice check</h1>
+<p>English interface · Speak Telugu, English, Hindi or a mix. This page only tests transcription. No booking or alert will be created.</p>
+<label><input type="checkbox" id="agree"> Use fictional audio only. I agree to send each turn to Gemini and, if preview is enabled, the browser’s speech service.</label>
+<label>Live draft hint <select id="hint"><option value="te-IN">తెలుగు</option><option value="hi-IN">हिन्दी</option><option value="en-IN">English</option><option value="">Off</option></select></label>
+<div><button id="go">Speak</button> <button id="finish">Finish turn</button> <button id="stop">Stop</button></div>
+<section><b id="state" role="status">Ready</b> <meter id="meter" max="0.15" value="0"></meter><p>Live draft · may be inaccurate</p><div id="draft" dir="auto">…</div></section>
+<label>Final transcript <textarea id="words" rows="3" placeholder="రేపు morning డాక్టర్ appointment కావాలి"></textarea></label>
+<p id="lang"></p>
+<script src="voice-turn.js"></script><script>
+const el=id=>document.getElementById(id)
+const mic=MitraTurn.create({
+ onState:s=>{el('state').textContent=s;el('go').disabled=['opening','transcribing','listening'].includes(s)},
+ onDraft:s=>el('draft').textContent=s||'…',
+ onLevel:v=>el('meter').value=v,
+ onError:e=>el('state').textContent='Please retry · '+e,
+ onFinal:r=>{el('words').value=r.text;el('lang').textContent='Detected '+r.language+' · Reply '+MitraTurn.responseLanguage(r.language)+(r.unclear?' · Clarify before continuing':'')}
+})
+el('go').onclick=()=>{el('words').value=el('lang').textContent='';mic.start({preview:el('hint').value,cloudConsent:el('agree').checked})}
+el('finish').onclick=mic.finish
+el('stop').onclick=mic.cancel
+el('agree').onchange=()=>{if(!el('agree').checked)mic.cancel()}
+window.addEventListener('pagehide',mic.cancel)
+</script></html>
