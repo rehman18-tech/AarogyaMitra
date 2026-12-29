@@ -632,6 +632,74 @@ async function handleApi(req, res, url) {
   const method = req.method || 'GET';
   const pathname = url.pathname;
 
+  // ---- Smart Medicine Reminder CRUD APIs (persistent, patient-scoped, IST) ----
+  if (pathname.startsWith('/api/reminders/') && method === 'GET') {
+    const pid = decodeURIComponent(pathname.slice('/api/reminders/'.length));
+    const list = (state.reminders || []).filter((r) => r.patientId === pid);
+    return json(res, 200, { ok: true, reminders: list });
+  }
+  if (pathname === '/api/reminders' && method === 'POST') {
+    const body = await readBody(req);
+    const pid = body.patientId || 'AM-2048';
+    const label = String(body.label || body.title || 'Medicine reminder').trim().slice(0, 100);
+    let date = body.date || istDate(0);
+    let time = String(body.time || '8:00 AM').trim();
+    if (body.inMinutes && Number(body.inMinutes) > 0) {
+      const target = new Date(Date.now() + Number(body.inMinutes) * 60000 + 19800000);
+      date = target.toISOString().slice(0, 10);
+      let hh = target.getUTCHours();
+      const mm = String(target.getUTCMinutes()).padStart(2, '0');
+      const ap = hh >= 12 ? 'PM' : 'AM';
+      hh = hh % 12 || 12;
+      time = `${hh}:${mm} ${ap}`;
+    }
+    if (!Array.isArray(state.reminders)) state.reminders = [];
+    const dup = state.reminders.find((r) => r.patientId === pid && r.label.toLowerCase() === label.toLowerCase() && r.date === date && r.time === time && r.status === 'active');
+    if (dup) return json(res, 200, { ok: true, duplicate: true, reminder: dup, state: publicState() });
+    const isOneTime = Boolean(body.inMinutes && Number(body.inMinutes) > 0);
+    const repeat = isOneTime ? 'today' : (['today', 'daily', 'days'].includes(body.repeat) ? body.repeat : 'daily');
+    const rem = {
+      id: uid('rem'),
+      patientId: pid,
+      type: 'medicine',
+      label,
+      date,
+      time,
+      repeat,
+      endDate: body.endDate || null,
+      spoken: Boolean(body.spoken !== false),
+      dueAtMs: isOneTime ? Date.now() + Number(body.inMinutes) * 60000 : null,
+      status: 'active',
+      createdAt: nowIso(),
+    };
+    state.reminders.unshift(rem);
+    addActivity(`Reminder created: ${rem.label} (${rem.date} ${rem.time}) for ${pid}.`, 'patient', 'reminder');
+    commit();
+    return json(res, 201, { ok: true, reminder: rem, state: publicState() });
+  }
+  const remMatch = pathname.match(/^\/api\/reminders\/([^/]+)$/);
+  if (remMatch && method === 'PATCH') {
+    const body = await readBody(req);
+    const id = decodeURIComponent(remMatch[1]);
+    const r = (state.reminders || []).find((x) => x.id === id);
+    if (!r) return json(res, 404, { ok: false, error: 'Reminder not found.' });
+    if (body.label) r.label = String(body.label).trim().slice(0, 100);
+    if (body.time) r.time = String(body.time).trim().slice(0, 20);
+    if (body.date) r.date = String(body.date).trim().slice(0, 20);
+    if (body.repeat) r.repeat = String(body.repeat);
+    if (body.status && ['active', 'paused'].includes(body.status)) r.status = body.status;
+    commit();
+    return json(res, 200, { ok: true, reminder: r, state: publicState() });
+  }
+  if (remMatch && method === 'DELETE') {
+    const id = decodeURIComponent(remMatch[1]);
+    const before = (state.reminders || []).length;
+    state.reminders = (state.reminders || []).filter((x) => x.id !== id);
+    if (state.reminders.length === before) return json(res, 404, { ok: false, error: 'Reminder not found.' });
+    commit();
+    return json(res, 200, { ok: true, deletedId: id, state: publicState() });
+  }
+
   // ---- Persistent Medicine Acknowledgements (duplicate-safe, never infers missed dose) ----
   if (pathname === '/api/medicines/ack' && method === 'POST') {
     const body = await readBody(req);
@@ -1134,7 +1202,8 @@ async function handleApi(req, res, url) {
 
   const careModule=require('./care-service.cjs')
   if(pathname==='/api/read-plan'&&method==='POST'){
-    if(req.headers.origin!=='http://'+req.headers.host)return json(res,403,{error:'Local demo only'})
+    const orig=req.headers.origin;
+    if(orig&&orig!=='http://'+req.headers.host&&orig!=='https://'+req.headers.host)return json(res,403,{error:'Invalid origin'})
     try{return json(res,200,{items:await careModule.extract(await readBody(req),GEMINI_KEY,GEMINI_MODEL)})}
     catch{return json(res,422,{error:'Could not read this image. Enter manually or retry.'})}
   }
@@ -1821,7 +1890,27 @@ function dispatchAgentTool(name, args = {}, ctx = {}) {
       return res.status < 300 ? { ok: true, ...res.body } : { ok: false, status: res.status, ...res.body };
     }
     case 'reschedule_appointment': {
-      return dispatchAgentTool('book_appointment', { ...args, confirmed: Boolean(args.confirmed) }, ctx);
+      // Preserve original booking if new slot fails! Only cancel old booking AFTER new slot succeeds.
+      const oldBk = args.bookingId
+        ? state.bookings.find((b) => b.id === args.bookingId && b.patientId === patientId && b.status === 'confirmed')
+        : state.bookings.find((b) => b.patientId === patientId && b.status === 'confirmed');
+      if (!args.confirmed) {
+        return {
+          ok: true,
+          status: 'confirmation_required',
+          originalBooking: oldBk ? { id: oldBk.id, date: oldBk.date, time: oldBk.time, token: oldBk.token } : null,
+          message: 'Read back the original appointment and the proposed new slot, then ask explicit confirmation before rescheduling.',
+        };
+      }
+      const created = dispatchAgentTool('book_appointment', { ...args, confirmed: true }, ctx);
+      if (!created.ok) return created;
+      if (oldBk && created.booking && oldBk.id !== created.booking.id) {
+        oldBk.status = 'cancelled';
+        oldBk.cancelReason = `Rescheduled to token #${created.booking.token} (${created.booking.date} ${created.booking.time})`;
+        oldBk.updatedAt = nowIso();
+        commit();
+      }
+      return { ...created, rescheduledFrom: oldBk ? oldBk.id : null };
     }
     case 'cancel_appointment': {
       const bk = args.bookingId
@@ -1860,21 +1949,24 @@ function dispatchAgentTool(name, args = {}, ctx = {}) {
       return { ok: true, prescriptions: rx, reminders };
     }
     case 'schedule_reminder': {
-      if (!args.date || !args.time) return { ok: false, status: 400, error: 'Both date and time are required.' };
+      const remDate = args.date || istDate(1);
+      const remTime = args.time || '8:00 AM';
       const rem = {
         id: uid('rem'),
         patientId,
-        type: 'appointment',
-        label: args.label || 'Assistant reminder',
-        date: args.date,
-        time: args.time,
-        message: args.message || `Reminder for ${args.date} at ${args.time}.`,
+        type: 'medicine',
+        label: String(args.label || 'Assistant reminder').slice(0, 100),
+        date: remDate,
+        time: remTime,
+        repeat: args.repeat || 'daily',
+        message: args.message || `Reminder for ${remDate} at ${remTime}.`,
         status: 'active',
         source,
         createdAt: nowIso(),
       };
+      if (!Array.isArray(state.reminders)) state.reminders = [];
       state.reminders.unshift(rem);
-      addActivity(`Tool schedule_reminder: ${rem.date} ${rem.time}.`, source, 'tool');
+      addActivity(`Tool schedule_reminder: ${rem.label} (${rem.date} ${rem.time}).`, source, 'tool');
       commit();
       return { ok: true, reminder: rem };
     }

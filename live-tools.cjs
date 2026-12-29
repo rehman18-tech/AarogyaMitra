@@ -131,6 +131,82 @@ const EXTRA_LIVE_TOOLS = [
     parameters: { type: 'OBJECT', properties: {} },
   },
   {
+    name: 'get_active_asha_requests',
+    description: 'Retrieve active ASHA assistance requests for the authenticated patient.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'list_medication_reminders',
+    description: 'List active and paused medication reminders for the authenticated patient.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'create_medication_reminder',
+    description: 'Create a persistent medication reminder (supports time, date, repeat daily/today, and inMinutes for demo 1-minute reminders).',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        label: { type: 'STRING' },
+        time: { type: 'STRING' },
+        date: { type: 'STRING' },
+        repeat: { type: 'STRING' },
+        inMinutes: { type: 'NUMBER' },
+        confirmed: { type: 'BOOLEAN' },
+      },
+      required: ['label'],
+    },
+  },
+  {
+    name: 'update_medication_reminder',
+    description: 'Update an existing medication reminder time or label.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        reminderId: { type: 'STRING' },
+        label: { type: 'STRING' },
+        time: { type: 'STRING' },
+      },
+      required: ['reminderId'],
+    },
+  },
+  {
+    name: 'pause_medication_reminder',
+    description: 'Pause or resume a medication reminder.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        reminderId: { type: 'STRING' },
+        paused: { type: 'BOOLEAN' },
+      },
+      required: ['reminderId'],
+    },
+  },
+  {
+    name: 'delete_medication_reminder',
+    description: 'Delete a medication reminder after confirmation.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        reminderId: { type: 'STRING' },
+        confirmed: { type: 'BOOLEAN' },
+      },
+      required: ['reminderId'],
+    },
+  },
+  {
+    name: 'acknowledge_medication',
+    description: 'Record that the patient reported taking, snoozing, or needing help with a scheduled medicine reminder.',
+    parameters: {
+      type: 'OBJECT',
+      properties: {
+        reminderId: { type: 'STRING' },
+        label: { type: 'STRING' },
+        action: { type: 'STRING', description: 'taken, later, or help' },
+      },
+      required: ['reminderId'],
+    },
+  },
+  {
     name: 'get_patient_profile',
     description: 'Retrieve the authorized demo patient profile (name, age, locality, contact preference, allergies, linked consented caregiver).',
     parameters: { type: 'OBJECT', properties: {} },
@@ -290,6 +366,63 @@ function executeLiveTool(name, args = {}, deps) {
       result: { ok: true, helpers: ashaService.getNearbyHelpers(patientId) },
       uiAction: null,
     };
+  }
+  if (name === 'get_active_asha_requests') {
+    const reqs = ashaService.getPatientRequests(patientId).filter((r) => ['REQUESTED', 'ACCEPTED', 'ON_THE_WAY', 'ARRIVED'].includes(r.status));
+    return { result: { ok: true, count: reqs.length, requests: reqs }, uiAction: null };
+  }
+  if (name === 'list_medication_reminders') {
+    const st = getState();
+    const list = (st.reminders || []).filter((r) => r.patientId === patientId);
+    return { result: { ok: true, count: list.length, reminders: list }, uiAction: { type: 'navigate', view: 'meds' } };
+  }
+  if (name === 'create_medication_reminder') {
+    if (!safeArgs.confirmed) {
+      return { result: { ok: true, status: 'confirmation_required', message: 'Read back the medicine reminder label and time, then ask explicit confirmation.' }, uiAction: null };
+    }
+    const out = dispatchAgentTool('schedule_reminder', { label: safeArgs.label, time: safeArgs.time, date: safeArgs.date, repeat: safeArgs.repeat }, { patientId, source: 'live_agent' });
+    return { result: out, uiAction: out.ok ? { type: 'navigate', view: 'meds' } : null };
+  }
+  if (name === 'update_medication_reminder') {
+    const st = getState();
+    const r = (st.reminders || []).find((x) => x.id === safeArgs.reminderId && x.patientId === patientId);
+    if (!r) return { result: { ok: false, error: 'Reminder not found for this patient.' }, uiAction: null };
+    if (safeArgs.label) r.label = String(safeArgs.label).trim().slice(0, 100);
+    if (safeArgs.time) r.time = String(safeArgs.time).trim().slice(0, 20);
+    return { result: { ok: true, reminder: r }, uiAction: { type: 'navigate', view: 'meds' } };
+  }
+  if (name === 'pause_medication_reminder') {
+    const st = getState();
+    const r = (st.reminders || []).find((x) => x.id === safeArgs.reminderId && x.patientId === patientId);
+    if (!r) return { result: { ok: false, error: 'Reminder not found for this patient.' }, uiAction: null };
+    r.status = safeArgs.paused === false ? 'active' : 'paused';
+    return { result: { ok: true, reminder: r }, uiAction: { type: 'navigate', view: 'meds' } };
+  }
+  if (name === 'delete_medication_reminder') {
+    if (!safeArgs.confirmed) {
+      return { result: { ok: true, status: 'confirmation_required', message: 'Ask explicit confirmation before deleting this reminder.' }, uiAction: null };
+    }
+    const st = getState();
+    const before = (st.reminders || []).length;
+    st.reminders = (st.reminders || []).filter((x) => !(x.id === safeArgs.reminderId && x.patientId === patientId));
+    if (st.reminders.length === before) return { result: { ok: false, error: 'Reminder not found.' }, uiAction: null };
+    return { result: { ok: true, deletedId: safeArgs.reminderId }, uiAction: { type: 'navigate', view: 'meds' } };
+  }
+  if (name === 'acknowledge_medication') {
+    const st = getState();
+    if (!Array.isArray(st.medicineAcks)) st.medicineAcks = [];
+    const ack = {
+      id: 'mack-' + Date.now(),
+      patientId,
+      reminderId: safeArgs.reminderId,
+      label: String(safeArgs.label || 'Verified medicine').slice(0, 100),
+      date: istDate(0),
+      action: ['taken', 'later', 'help'].includes(safeArgs.action) ? safeArgs.action : 'taken',
+      source: 'patient_reported',
+      ts: new Date().toISOString(),
+    };
+    st.medicineAcks.unshift(ack);
+    return { result: { ok: true, acknowledgement: ack }, uiAction: null };
   }
   if (name === 'request_asha_assistance') {
     if (!safeArgs.confirmed) {

@@ -1523,6 +1523,7 @@ async function act(a) {
       }).join('');
       show(L.meds, (cards || medRows()) +
         '<div class="care-inline-actions">' +
+          '<button type="button" class="primary" style="min-height:48px;background:#006958" data-act="open-set-rem">⏰ ' + T('Set medicine reminder', 'మందుల రిమైండర్ సెట్ చేయండి', 'दवा अनुस्मारक सेट करें') + '</button>' +
           btn('care-upload-rx', icon('plus', 18) + T('Upload prescription', 'ప్రిస్క్రిప్షన్ పంపండి', 'पर्चा अपलोड करें'), 'soft') +
           btn('care-enable-alerts', icon('bell', 18) + T('Enable alerts', 'నోటిఫికేషన్లు', 'सूचना चालू करें'), 'soft') +
         '</div>' +
@@ -1539,6 +1540,71 @@ async function act(a) {
             action: b.dataset.mack,
           });
           act('meds');
+        };
+      });
+      break;
+    }
+    case 'open-set-rem': {
+      const pid = window.mitraActivePatientId || 'AM-2048';
+      const rems = (state.reminders || []).filter((r) => r.patientId === pid);
+      show(
+        T('Set medicine reminder', 'మందుల రిమైండర్ సెట్ చేయండి', 'दवा अनुस्मारक सेट करें'),
+        '<div class="form-stack">' +
+          '<div class="form-field"><label>' + T('Medicine / reminder title', 'మందు / రిమైండర్ పేరు', 'दवा / अनुस्मारक नाम') + '</label>' +
+          '<input id="srem-label" value="Medicine A (fictional demo)" placeholder="e.g., Morning BP tablet"></div>' +
+          '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' +
+            '<div class="form-field"><label>' + T('Time', 'సమయం', 'समय') + '</label><input id="srem-time" value="8:00 PM" placeholder="8:00 PM"></div>' +
+            '<div class="form-field"><label>' + T('Repeat', 'పునరావృతం', 'दोहराएँ') + '</label>' +
+              '<select id="srem-rep"><option value="daily">Daily</option><option value="today">Today only</option><option value="days">Selected days</option></select></div>' +
+          '</div>' +
+          '<div style="display:flex;flex-wrap:wrap;gap:8px">' +
+            '<button type="button" class="primary" id="srem-save">' + T('Save reminder', 'సేవ్ చేయండి', 'सहेजें') + '</button>' +
+            '<button type="button" class="soft" id="srem-1min">⏱ ' + T('Remind me in 1 minute', '1 నిమిషంలో గుర్తుచేయి', '1 मिनट में याद दिलाएँ') + '</button>' +
+            '<button type="button" class="soft" id="srem-test">' + T('Test alert', 'పరీక్షించండి', 'परीक्षण') + '</button>' +
+          '</div>' +
+        '</div>' +
+        '<div id="srem-msg" role="status" class="muted" style="margin:8px 0"></div>' +
+        '<div class="sec-label">' + T('Existing reminders', 'ప్రస్తుత రిమైండర్లు', 'मौजूदा अनुस्मारक') + '</div>' +
+        (rems.map((r) =>
+          '<div class="ticket" style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0">' +
+            '<div><b>' + esc(r.label) + '</b><br><small>' + esc(r.time) + ' · ' + esc(r.repeat || 'daily') + ' · ' + esc(r.status) + '</small></div>' +
+            '<div style="display:flex;gap:6px">' +
+              '<button type="button" class="soft" style="min-height:36px;padding:4px 10px;font-size:12px" data-rpause="' + esc(r.id) + '" data-rst="' + esc(r.status) + '">' + (r.status === 'paused' ? 'Resume' : 'Pause') + '</button>' +
+              '<button type="button" class="sos" style="min-height:36px;padding:4px 10px;font-size:12px" data-rdel="' + esc(r.id) + '">Delete</button>' +
+            '</div>' +
+          '</div>'
+        ).join('') || '<p class="muted">No reminders yet.</p>') +
+        '<small style="display:block;margin-top:8px">Foreground reminders use Asia/Kolkata (IST). Background push while closed is not guaranteed on free sleeping hosts.</small>'
+      );
+      const saveFn = async (inMinutes = null) => {
+        const msg = $('srem-msg');
+        const label = $('srem-label').value.trim() || 'Medicine reminder';
+        const time = $('srem-time').value.trim() || '8:00 PM';
+        const repeat = $('srem-rep').value;
+        const r = await api('/api/reminders', 'POST', { patientId: pid, label, time, repeat, inMinutes });
+        if (r.ok) {
+          msg.textContent = inMinutes ? '1-minute demo reminder scheduled (' + r.data.reminder.time + ' IST).' : 'Reminder saved (' + r.data.reminder.time + ' IST).';
+          setTimeout(() => act('open-set-rem'), 650);
+        } else msg.textContent = r.data?.error || 'Could not save reminder.';
+      };
+      $('srem-save').onclick = () => saveFn(null);
+      $('srem-1min').onclick = () => saveFn(1);
+      $('srem-test').onclick = () => {
+        if (window.Notification?.permission === 'granted') {
+          try { new Notification('AarogyaMitra Reminder', { body: $('srem-label').value.trim() || 'Time for your medicine (demo).' }); } catch {}
+        }
+        $('srem-msg').textContent = 'Test alert shown (foreground demo notification).';
+      };
+      panel.querySelectorAll('[data-rpause]').forEach((b) => {
+        b.onclick = async () => {
+          await api('/api/reminders/' + encodeURIComponent(b.dataset.rpause), 'PATCH', { status: b.dataset.rst === 'paused' ? 'active' : 'paused' });
+          act('open-set-rem');
+        };
+      });
+      panel.querySelectorAll('[data-rdel]').forEach((b) => {
+        b.onclick = async () => {
+          await api('/api/reminders/' + encodeURIComponent(b.dataset.rdel), 'DELETE');
+          act('open-set-rem');
         };
       });
       break;
@@ -1595,4 +1661,64 @@ window.onhashchange = () => {
 };
 
 window.speechSynthesis?.getVoices?.();
+
+// Foreground Smart Medicine Reminder Ticker (handles one-time dueAtMs reminders without repeating daily)
+const firedRemIds = new Set();
+function playGentleChime() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const g = ctx.createGain();
+    osc.type = 'sine'; osc.frequency.value = 523.25;
+    g.gain.setValueAtTime(0.08, ctx.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+    osc.connect(g); g.connect(ctx.destination);
+    osc.start(); osc.stop(ctx.currentTime + 0.45);
+  } catch {}
+}
+function showDueReminderBanner(rem) {
+  let b = document.getElementById('mitra-due-banner');
+  if (!b) {
+    b = document.createElement('div');
+    b.id = 'mitra-due-banner';
+    b.style.cssText = 'position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:1001;width:min(480px,94vw);background:#fffefa;border:2px solid #006958;border-radius:20px;padding:16px 18px;box-shadow:0 16px 40px #143e3936;color:#143e39;font:15px/1.45 system-ui,sans-serif';
+    document.body.appendChild(b);
+  }
+  b.innerHTML = '<b>⏰ ' + T('Medicine reminder', 'మందుల రిమైండర్', 'दवा अनुस्मारक') + ': ' + esc(rem.label) + '</b>' +
+    '<div style="font-size:13px;color:#556863;margin:4px 0 10px">' + esc(rem.time || '') + ' IST · ' + T('Follow your doctor’s verified label.', 'డాక్టర్ నిర్ధారించిన లేబుల్ ప్రకారం వేసుకోండి.', 'डॉक्टर के सत्यापित लेबल का पालन करें।') + '</div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button type="button" id="due-taken" class="primary" style="min-height:42px;padding:6px 14px;font-size:14px">' + T('Taken', 'వేసుకున్నాను', 'ले ली') + '</button>' +
+      '<button type="button" id="due-snooze" class="soft" style="min-height:42px;padding:6px 12px;font-size:13px">' + T('Snooze 5m', '5 ని. ఆపు', '5 मि. बाद') + '</button>' +
+      '<button type="button" id="due-skip" class="soft" style="min-height:42px;padding:6px 12px;font-size:13px">' + T('Skip', 'వదిలేయి', 'छोड़ें') + '</button>' +
+    '</div>';
+  playGentleChime();
+  if (window.Notification?.permission === 'granted') {
+    try { new Notification('AarogyaMitra Reminder', { body: rem.label + ' (' + (rem.time || '') + ' IST)', tag: 'rem-' + rem.id }); } catch {}
+  }
+  document.getElementById('due-taken').onclick = async () => {
+    await api('/api/medicines/ack', 'POST', { patientId: rem.patientId, reminderId: rem.id, label: rem.label, time: rem.time || '', action: 'taken' });
+    b.remove();
+  };
+  document.getElementById('due-snooze').onclick = async () => {
+    await api('/api/reminders', 'POST', { patientId: rem.patientId, label: rem.label, inMinutes: 5 });
+    b.remove();
+  };
+  document.getElementById('due-skip').onclick = async () => {
+    await api('/api/medicines/ack', 'POST', { patientId: rem.patientId, reminderId: rem.id, label: rem.label, time: rem.time || '', action: 'later' });
+    b.remove();
+  };
+}
+setInterval(() => {
+  if (!state || !Array.isArray(state.reminders)) return;
+  const pid = window.mitraActivePatientId || 'AM-2048';
+  const now = Date.now();
+  for (const r of state.reminders) {
+    if (r.patientId !== pid || r.status !== 'active' || !r.dueAtMs || firedRemIds.has(r.id)) continue;
+    if (now >= r.dueAtMs && now - r.dueAtMs < 5 * 60000) {
+      firedRemIds.add(r.id);
+      showDueReminderBanner(r);
+    }
+  }
+}, 5000);
+
 bootstrap();

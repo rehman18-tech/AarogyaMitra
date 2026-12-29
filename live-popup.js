@@ -134,10 +134,25 @@
   let muted = false, activeSources = [], nextPlayTime = 0;
   let speechActive = false, lastSpeechAt = 0, noiseFloor = 0.006, toolActive = false, bargeFrames = 0;
   let curYou = null, curMitra = null, watchdog = null, turnAudioChunks = 0;
-  let intentionalClose = false, resumeHandle = '', reconnectTries = 0, reconnectTimer = null;
-  let sessionId = '', minAcceptedTurnId = 0;
+  let intentionalClose = false, resumeHandle = '', reconnectTries = 0, reconnectTimer = null, pingTimer = null;
+  let sessionId = '', minAcceptedTurnId = 0, sessionReady = false, lastAudioFrameTs = 0;
   let perf = {};
   const MAX_RECONNECTS = 4;
+
+  function updateDiag(extra = {}) {
+    const track = micStream?.getAudioTracks?.()[0];
+    window.mitraVoiceDiag = {
+      wsState: ws ? ws.readyState : -1,
+      sessionReady,
+      audioCtxState: playCtx?.state || 'none',
+      micCtxState: micCtx?.state || 'none',
+      micTrackState: track?.readyState || 'none',
+      turnId: minAcceptedTurnId,
+      reconnectCount: reconnectTries,
+      lastAudioFrameTs,
+      ...extra,
+    };
+  }
 
   const $ = (id) => document.getElementById(id);
   const esc = (v) => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
@@ -307,7 +322,17 @@
     };
   }
   async function ensureMic(mySession) {
-    if (micStream && micCtx && micNode) return;
+    if (micStream && micCtx && micNode) {
+      // Mobile browsers may suspend AudioContext after playback — resume safely!
+      if (micCtx.state === 'suspended' || micCtx.state === 'interrupted') {
+        await micCtx.resume().catch(() => {});
+      }
+      if (playCtx && (playCtx.state === 'suspended' || playCtx.state === 'interrupted')) {
+        playCtx.resume().catch(() => {});
+      }
+      updateDiag();
+      return;
+    }
     perf.micStartMs = Date.now();
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: false },
@@ -374,9 +399,10 @@
       }
 
       const pcm = resampler.push(f);
-      if (pcm.length) {
-        if (!perf.firstAudioSentMs) perf.firstAudioSentMs = Date.now();
-        ws.send(JSON.stringify({ type: 'audio', sessionId, data: i16ToB64(pcm) }));
+      if (pcm.length && ws && ws.readyState === WebSocket.OPEN) {
+        lastAudioFrameTs = Date.now();
+        if (!perf.firstAudioSentMs) perf.firstAudioSentMs = lastAudioFrameTs;
+        try { ws.send(JSON.stringify({ type: 'audio', sessionId, data: i16ToB64(pcm) })); } catch {}
       }
     };
     src.connect(micNode);
@@ -397,25 +423,46 @@
     if (micStream) { micStream.getTracks().forEach((t) => t.stop()); micStream = null; }
     if (micCtx) { micCtx.close().catch(() => {}); micCtx = null; }
   }
+  function stopPing() {
+    if (pingTimer) { clearInterval(pingTimer); pingTimer = null; }
+  }
+  function startPing(sock, mySession) {
+    stopPing();
+    pingTimer = setInterval(() => {
+      if (mySession !== sessionId || ws !== sock || sock.readyState !== WebSocket.OPEN) return stopPing();
+      try { sock.send(JSON.stringify({ type: 'ping', sessionId })); } catch {}
+    }, 15000);
+  }
   function closeLivePopup() {
     intentionalClose = true;
     sessionId = '';
+    sessionReady = false;
     minAcceptedTurnId = 0;
     clearWatchdog();
+    stopPing();
     if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = null; }
     stopPlayback();
     stopMic();
     if (ws) { try { ws.close(); } catch {} ws = null; }
     muted = false; speechActive = false; toolActive = false; reconnectTries = 0; resumeHandle = '';
+    updateDiag({ lastCloseReason: 'intentional_close' });
     $('live-pop-backdrop')?.classList.remove('open');
   }
-  function scheduleReconnect(reason) {
-    if (intentionalClose) return;
+  function scheduleReconnect(reason, whoClosed = 'browser') {
+    if (intentionalClose || reconnectTimer) return;
+    stopPing();
+    // If a resumed session failed before becoming ready, clear stale resumeHandle so next try starts clean!
+    if (!sessionReady && resumeHandle) {
+      resumeHandle = '';
+    }
+    sessionReady = false;
     if (reconnectTries >= MAX_RECONNECTS) {
-      setStage('error', 'Could not reach Mitra (' + (reason || 'network') + ')');
+      updateDiag({ lastCloseReason: String(reason || 'network').slice(0, 60), whoClosedFirst: whoClosed });
+      setStage('error', 'Could not reach Mitra — tap Retry or Type instead');
       return;
     }
     reconnectTries++;
+    updateDiag({ lastCloseReason: String(reason || 'network').slice(0, 60), whoClosedFirst: whoClosed });
     const delay = Math.round(700 * Math.pow(1.8, reconnectTries - 1) + Math.random() * 250);
     setStage('reconnecting', `Reconnecting… (${reconnectTries}/${MAX_RECONNECTS})`);
     reconnectTimer = setTimeout(() => {
@@ -451,7 +498,10 @@
 
       if (m.type === 'ready') {
         reconnectTries = 0;
+        sessionReady = true;
         minAcceptedTurnId = m.turnId || 0;
+        startPing(sock, mySession);
+        updateDiag({ lastCloseReason: '', whoClosedFirst: '' });
         try {
           await ensureMic(mySession);
           if (mySession !== sessionId) return;
@@ -523,14 +573,14 @@
         curMitra = null;
       } else if (m.type === 'error' || m.type === 'closed') {
         const why = m.code ? 'code ' + m.code : (m.message || 'closed');
-        if (!intentionalClose) scheduleReconnect(why);
+        if (!intentionalClose) scheduleReconnect(why, 'upstream');
       }
     };
     sock.onerror = () => {
-      if (ws === sock && mySession === sessionId && !intentionalClose) scheduleReconnect('network');
+      if (ws === sock && mySession === sessionId && !intentionalClose) scheduleReconnect('network', 'browser');
     };
     sock.onclose = (e) => {
-      if (ws === sock && mySession === sessionId && !intentionalClose) scheduleReconnect('code ' + e.code);
+      if (ws === sock && mySession === sessionId && !intentionalClose) scheduleReconnect('code ' + e.code, 'browser');
     };
   }
   function openLivePopup() {

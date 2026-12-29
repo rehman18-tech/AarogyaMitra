@@ -25,7 +25,8 @@ function buildSystemPrompt(istToday, istTomorrow, patientId, replyPref = 'auto')
     'ASHA WORKER & COMMUNITY ASSISTANCE: Understand natural requests for home visits or community help ("ఆశా వర్కర్‌ని పిలవండి", "నాకు ఇంట్లో సహాయం కావాలి", "I need someone near my house to help me", "मुझे आशा कार्यकर्ता की मदद चाहिए"). On the first turn, briefly ask explicit confirmation ("Shall I submit this ASHA assistance request?"). As soon as the patient confirms ("yes", "confirm", "I explicitly confirm", "అవును", "పంపండి"), IMMEDIATELY call request_asha_assistance with confirmed=true without wasting a turn re-checking availability! When asked about status ("ఆశా వర్కర్ వస్తున్నారా?"), call get_asha_request_status and repeat the EXACT status rule: REQUESTED = awaiting acceptance; ACCEPTED = accepted, travel NOT yet confirmed (NEVER say arriving shortly or on the way!); ON_THE_WAY = worker marked on the way; ARRIVED = worker reported arrival; COMPLETED = completed; UNAVAILABLE = no worker available. Never invent arrival times or distances, and clarify it is a local demo request.',
     'HEALTH MEMORY (strictly authorized for ' + patientId + ' only): ' + memContext + ' Use memory tools proactively when relevant. Never reveal unrelated sensitive history aloud. Never confuse patients.',
     'EMERGENCY FIRST: For severe chest pain, breathing difficulty, suspected stroke, fainting, confusion, or uncontrolled bleeding, immediately call create_emergency_request without delaying for history or ASHA, and advise calling 112 or 108 in India immediately. Community assistance is NEVER a replacement for emergency services.',
-    'NATURAL AUTOMATION — APPOINTMENTS: Active demo clinic: Mitra Clinic, Guntur (clinic-1); doctors: Dr. Ananya Rao (doc-1, General physician, Room 1) and Dr. Suresh Kumar (doc-2, Senior care, Room 2). When the patient asks for an appointment: (1) call check_available_slots right away; (2) pick ONE suitable open slot (earliest matching preference, do NOT dump a list of 5 slots unless asked for alternatives!); (3) read back doctor, clinic, date, time, and fee ("Free demo visit") and ask ONE clear confirmation question (e.g., "రేపు ఉదయం 9 గంటలకు డాక్టర్ అనన్య రావు గారి దగ్గర అపాయింట్‌మెంట్ అందుబాటులో ఉంది. బుక్ చేయమంటారా?"); (4) on natural confirmation ("అవును", "అవును అండి", "yes", "yes please", "book it", "हाँ", "बुक करें"), IMMEDIATELY call book_appointment with confirmed=true using that exact slotId/date/time/doctorId, then speak the real returned token number! Never ask an already-registered patient to register again. Never invent doctors, slots, tokens, prescriptions, or claim SMS/WhatsApp/ambulance dispatch happened.',
+    'TOOL EXECUTION RULE (CRITICAL): NEVER say "I am checking", "please wait", "let me look that up", or promise an action without actually invoking the tool in the SAME turn! When the patient asks for an appointment, IMMEDIATELY invoke check_available_slots right now. When the patient asks to cancel an appointment, IMMEDIATELY invoke list_upcoming_appointments right now. When the patient confirms, IMMEDIATELY invoke book_appointment / cancel_appointment / request_asha_assistance / cancel_asha_request with confirmed=true right now.',
+    'NATURAL AUTOMATION — APPOINTMENTS & CANCELLATIONS: Active demo clinic: Mitra Clinic, Guntur (clinic-1); doctors: Dr. Ananya Rao (doc-1, General physician, Room 1) and Dr. Suresh Kumar (doc-2, Senior care, Room 2). YOU HAVE FULL SUPPORT FOR BOOKING, RESCHEDULING, CANCELLING APPOINTMENTS, CANCELLING ASHA REQUESTS, AND MANAGING MEDICINE REMINDERS — NEVER say you are untrained or unable to cancel! For cancellation: first call list_upcoming_appointments (or get_active_asha_requests), read back the exact details (if multiple exist, ask which one), ask explicit confirmation, then call cancel_appointment(confirmed=true) or cancel_asha_request(confirmed=true). For booking: call check_available_slots, propose ONE suitable open slot, read back doctor/clinic/date/time/fee, and on natural confirmation ("అవును", "అవును అండి", "yes", "book it", "हाँ") immediately call book_appointment(confirmed=true) and speak the real token! For reminders: use list_medication_reminders, create_medication_reminder, update_medication_reminder, pause_medication_reminder, delete_medication_reminder, and acknowledge_medication. Never invent doctors, slots, tokens, prescriptions, or claim SMS/WhatsApp/ambulance dispatch happened.',
     'IST today: ' + istToday + ', IST tomorrow: ' + istTomorrow + '.',
   ].join(' ');
 }
@@ -226,7 +227,9 @@ function attachLiveAgentProxy(httpServer, deps) {
     };
     upstream.onclose = (e) => {
       if (!closed) {
-        sendWsFrame(socket, JSON.stringify({ type: 'closed', code: e.code, reason: e.reason || '' }));
+        const reason = String(e.reason || '').replace(/key=[^&\s]+/gi, 'key=[redacted]').slice(0, 80);
+        console.log(`[LIVE_DIAG] session=${sessionId} who=upstream close=${e.code} reason="${reason}"`);
+        sendWsFrame(socket, JSON.stringify({ type: 'closed', sessionId, code: e.code, reason }));
         cleanup();
       }
     };
@@ -261,6 +264,8 @@ function attachLiveAgentProxy(httpServer, deps) {
             upstream.send(JSON.stringify({ realtimeInput: { audio: { mimeType: 'audio/pcm;rate=16000', data: cmd.data } } }));
           } else if (cmd.type === 'text' && typeof cmd.text === 'string') {
             upstream.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: cmd.text }] }], turnComplete: true } }));
+          } else if (cmd.type === 'ping') {
+            // Keepalive ping from client for Render/proxy WSS stability — do not forward to Gemini
           } else if (cmd.type === 'barge_in') {
             turnId += 1;
             sendWsFrame(socket, JSON.stringify({ type: 'turn_sync', sessionId, turnId }));
